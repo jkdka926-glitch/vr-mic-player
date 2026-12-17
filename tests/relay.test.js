@@ -109,6 +109,8 @@ test('serves the controller, health endpoint, assets and blocks path traversal',
     const health = await fetch(`${base}/api/health`).then((r) => r.json());
     assert.equal(health.ok, true);
     assert.equal(health.protocol, 1);
+    assert.equal(health.embedded, false);
+    assert.equal(health.discoveryPort, 41234);
 
     const html = await fetch(`${base}/`).then((r) => r.text());
     assert.match(html, /VR MIC PLAYER/);
@@ -163,7 +165,7 @@ test('pairs with the welcome message and streams PCM without changes', async () 
     assert.equal(welcome.protocol, 1);
     assert.equal(welcome.session.code, CODE);
     assert.equal(welcome.session.vr.connected, true);
-    assert.deepEqual(welcome.state, { volume: 0.8, muted: false, transport: 'stopped', track: null, loop: false });
+    assert.deepEqual(welcome.state, { volume: 0.8, muted: false, transport: 'stopped', track: null, loop: false, positionMs: 0, durationMs: 0 });
 
     client.sendJson({ type: 'hello', name: 'Test Phone' });
     await client.waitJsonCount(1, (m) => m.type === 'welcome');
@@ -202,6 +204,8 @@ test('forwards commands and status, and answers ping with pong', async () => {
   await withRelay(async (relay) => {
     const commands = [];
     relay.relay.on('command', (message) => commands.push(message));
+    const syncedPads = [];
+    relay.relay.on('soundboard', (pads) => syncedPads.push(pads));
     const client = await connectClient(relay.port);
     await client.waitJson((m) => m.type === 'welcome');
 
@@ -215,10 +219,26 @@ test('forwards commands and status, and answers ping with pong', async () => {
     assert.equal(relay.relay.state.volume, 0.42);
     assert.equal(relay.relay.state.muted, true);
 
-    client.sendJson({ type: 'status', transport: 'playing', track: 'meme.mp3', loop: true });
+    client.sendJson({ type: 'status', transport: 'playing', track: 'meme.mp3', loop: true, positionMs: 1500.4, durationMs: 42000 });
     await waitUntil(() => relay.relay.state.transport === 'playing');
     assert.equal(relay.relay.state.track, 'meme.mp3');
     assert.equal(relay.relay.state.loop, true);
+    assert.equal(relay.relay.state.positionMs, 1500);
+    assert.equal(relay.relay.state.durationMs, 42000);
+
+    client.sendJson({
+      type: 'soundboard',
+      pads: [
+        { id: 'builtin-ding', label: 'Ding', emoji: '🔔', color: 4, kind: 'builtin' },
+        { id: 'pad-1', label: 'My Meme', emoji: '😂', color: 12, kind: 'custom' },
+        { id: '', label: 'Bad pad' },
+      ],
+    });
+    await waitUntil(() => syncedPads.length === 1);
+    assert.equal(syncedPads[0].length, 2);
+    assert.deepEqual(syncedPads[0][0], { id: 'builtin-ding', label: 'Ding', emoji: '🔔', color: 4, kind: 'builtin' });
+    assert.equal(syncedPads[0][1].color, 4);
+    assert.equal(syncedPads[0][1].kind, 'custom');
 
     client.sendJson({ type: 'ping', t: 1234.5 });
     const pong = await client.waitJson((m) => m.type === 'pong');

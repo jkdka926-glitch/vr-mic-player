@@ -3,205 +3,386 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0a0c12">
+  <meta name="theme-color" content="#070910">
   <meta name="description" content="VR Mic Player controller. Stream music, memes and video audio to your Meta Quest over Wi-Fi.">
   <title>VR Mic Player · Controller</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%237c5cff'/%3E%3Cpath d='M12 34h6l4-14 6 26 6-34 6 28 4-12 4 6h6' fill='none' stroke='white' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <div class="app">
-    <header class="topbar">
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Controller navigation">
       <a class="brand" href="./" aria-label="VR Mic Player controller home">
         <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 32 32" width="24" height="24"><path d="M4 17h4l2-7 3 13 3-17 3 14 2-6 2 3h5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <svg viewBox="0 0 32 32" width="26" height="26"><path d="M4 17h4l2-7 3 13 3-17 3 14 2-6 2 3h5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </span>
-        <span class="brand-text"><strong>VR MIC PLAYER</strong><small>Controller</small></span>
+        <span class="brand-text"><strong>VR MIC PLAYER</strong><small>Controller studio</small></span>
       </a>
-      <div class="top-actions">
-        <div class="conn-pill is-idle" id="connPill" role="status" aria-live="polite">
-          <span class="conn-dot" aria-hidden="true"></span>
-          <span id="connText">Not connected</span>
+
+      <nav class="nav" aria-label="Sections">
+        <p class="nav-label">Control</p>
+        <button class="nav-item is-active" type="button" data-view="dashboard">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 4l8 7.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1v-8.5Z"/></svg>
+          <span>Dashboard</span>
+        </button>
+        <button class="nav-item" type="button" data-view="soundboard">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg>
+          <span>Soundboard</span>
+        </button>
+        <button class="nav-item" type="button" data-view="library">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg>
+          <span>Music Library</span>
+        </button>
+        <button class="nav-item" type="button" data-view="playlists">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h11M4 12h11M4 17h7"/><path d="M17 17V8l3 1"/><circle cx="17" cy="17" r="2"/></svg>
+          <span>Playlists</span>
+        </button>
+        <button class="nav-item" type="button" data-view="video">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3V9Z"/></svg>
+          <span>Video Audio</span>
+        </button>
+        <p class="nav-label">Setup</p>
+        <button class="nav-item" type="button" data-view="connection">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 14.5 14.5 9.5"/><path d="M7.5 10.5 5 13a3.5 3.5 0 0 0 5 5l2.5-2.5M16.5 13.5 19 11a3.5 3.5 0 0 0-5-5l-2.5 2.5"/></svg>
+          <span>Connection Settings</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-foot">
+        <div class="side-status">
+          <span class="side-dot is-idle" id="sideConnDot" aria-hidden="true"></span>
+          <div class="side-copy">
+            <strong id="sideVrName">No headset connected</strong>
+            <small id="sideTarget">Open Connection Settings</small>
+          </div>
         </div>
-        <button class="btn btn-ghost btn-small" id="pairBtn" type="button">Pair</button>
+        <p class="sidebar-version">Version 1.1.0 · 48 kHz stereo</p>
       </div>
-    </header>
+    </aside>
 
-    <main class="layout">
-      <!-- NOW PLAYING -->
-      <section class="card player" id="playerCard" aria-labelledby="playerHeading">
-        <div class="player-glow" aria-hidden="true"></div>
-        <div class="np-head">
-          <div class="np-copy">
-            <p class="eyebrow" id="playerHeading">Now playing</p>
-            <h1 id="trackTitle">Nothing playing</h1>
-            <p class="muted" id="trackMeta">Choose a file from your library, or tap a soundboard pad.</p>
+    <div class="workspace">
+      <header class="topbar">
+        <div class="topbar-title">
+          <p class="eyebrow" id="pageEyebrow">Control center</p>
+          <h1 id="pageTitle">Dashboard</h1>
+        </div>
+        <div class="top-actions">
+          <div class="conn-pill is-idle" id="connPill" role="status" aria-live="polite">
+            <span class="conn-dot" aria-hidden="true"></span>
+            <span id="connText">Not connected</span>
           </div>
-          <div class="eq" id="eq" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+          <button class="btn btn-primary btn-small" id="pairBtn" type="button">Connect</button>
         </div>
+      </header>
 
-        <div class="seek-wrap">
-          <input type="range" id="seek" min="0" max="1000" value="0" step="1" aria-label="Seek in current track" disabled>
-          <div class="time-row"><span id="timeCur">0:00</span><span id="timeDur">0:00</span></div>
-        </div>
+      <main class="content" id="content">
+        <!-- DASHBOARD -->
+        <section class="view" id="viewDashboard" data-view="dashboard">
+          <div class="dash-hero">
+            <section class="card player" id="playerCard" aria-labelledby="playerHeading">
+              <div class="player-glow" aria-hidden="true"></div>
+              <div class="np-head">
+                <div class="np-copy">
+                  <p class="eyebrow" id="playerHeading">Now playing</p>
+                  <h2 id="trackTitle">Nothing playing</h2>
+                  <p class="muted" id="trackMeta">Choose a file from your library, or tap a soundboard pad.</p>
+                </div>
+                <div class="eq" id="eq" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+              </div>
 
-        <div class="transport" role="group" aria-label="Playback controls">
-          <button class="icon-btn" id="prevBtn" type="button" aria-label="Previous track in playlist" title="Previous">
-            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M6 5v14M19 5 9 12l10 7V5Z" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
-          </button>
-          <button class="icon-btn" id="stopBtn" type="button" aria-label="Stop" title="Stop">
-            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>
-          </button>
-          <button class="big-btn big-btn--play" id="playBtn" type="button" aria-label="Play">
-            <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M8 5.5v13l11-6.5-11-6.5Z" fill="currentColor"/></svg>
-            <span>Play</span>
-          </button>
-          <button class="big-btn big-btn--pause" id="pauseBtn" type="button" aria-label="Pause">
-            <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><rect x="6.5" y="5" width="4" height="14" rx="1.2" fill="currentColor"/><rect x="13.5" y="5" width="4" height="14" rx="1.2" fill="currentColor"/></svg>
-            <span>Pause</span>
-          </button>
-          <button class="icon-btn" id="nextBtn" type="button" aria-label="Next track in playlist" title="Next">
-            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M18 5v14M5 5l10 7-10 7V5Z" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
-          </button>
-          <button class="icon-btn toggle-btn" id="loopBtn" type="button" aria-label="Loop current audio" aria-pressed="false" title="Loop current audio">
-            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M17 2.5 20.5 6 17 9.5M3.5 11V9a3 3 0 0 1 3-3h14M7 21.5 3.5 18 7 14.5M20.5 13v2a3 3 0 0 1-3 3h-14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </button>
-        </div>
+              <div class="seek-wrap">
+                <input type="range" id="seek" min="0" max="1000" value="0" step="1" aria-label="Seek in current track" disabled>
+                <div class="time-row"><span id="timeCur">0:00</span><span id="timeDur">0:00</span></div>
+              </div>
 
-        <div class="controls-row">
-          <div class="control-card">
-            <div class="control-head">
-              <button class="icon-btn icon-btn--sm" id="muteBtn" type="button" aria-label="Mute headset and monitor" aria-pressed="false" title="Mute">
-                <svg class="icon-vol" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18V6L7.5 9.5H4Z" fill="currentColor"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-                <svg class="icon-muted" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18V6L7.5 9.5H4Z" fill="currentColor"/><path d="m16 9.5 5 5m0-5-5 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
-              </button>
-              <label for="volume" class="control-label">Volume</label>
-              <output id="volumeValue" class="control-value" for="volume">80%</output>
-            </div>
-            <input type="range" id="volume" min="0" max="100" value="80" step="1" aria-label="Volume">
+              <div class="transport" role="group" aria-label="Playback controls">
+                <button class="icon-btn" id="prevBtn" type="button" aria-label="Previous track in playlist" title="Previous">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M19 5 9 12l10 7V5Z" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+                </button>
+                <button class="icon-btn" id="stopBtn" type="button" aria-label="Stop all audio" title="Stop all audio">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>
+                </button>
+                <button class="big-btn big-btn--play" id="playBtn" type="button" aria-label="Play">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5-11-6.5Z" fill="currentColor"/></svg>
+                  <span>Play</span>
+                </button>
+                <button class="big-btn big-btn--pause" id="pauseBtn" type="button" aria-label="Pause">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="5" width="4" height="14" rx="1.2" fill="currentColor"/><rect x="13.5" y="5" width="4" height="14" rx="1.2" fill="currentColor"/></svg>
+                  <span>Pause</span>
+                </button>
+                <button class="icon-btn" id="nextBtn" type="button" aria-label="Next track in playlist" title="Next">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5v14M5 5l10 7-10 7V5Z" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+                </button>
+                <button class="icon-btn toggle-btn" id="loopBtn" type="button" aria-label="Loop current audio" aria-pressed="false" title="Loop current audio">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 2.5 20.5 6 17 9.5M3.5 11V9a3 3 0 0 1 3-3h14M7 21.5 3.5 18 7 14.5M20.5 13v2a3 3 0 0 1-3 3h-14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </button>
+              </div>
+
+              <div class="controls-row controls-row--single">
+                <div class="control-card">
+                  <div class="control-head">
+                    <button class="icon-btn icon-btn--sm" id="muteBtn" type="button" aria-label="Mute headset and monitor" aria-pressed="false" title="Mute">
+                      <svg class="icon-vol" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18V6L7.5 9.5H4Z" fill="currentColor"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                      <svg class="icon-muted" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18V6L7.5 9.5H4Z" fill="currentColor"/><path d="m16 9.5 5 5m0-5-5 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+                    </button>
+                    <label for="volume" class="control-label">Output volume</label>
+                    <output id="volumeValue" class="control-value" for="volume">80%</output>
+                  </div>
+                  <input type="range" id="volume" min="0" max="100" value="80" step="1" aria-label="Volume">
+                  <p class="hint">Sets the headset playback volume and this PC monitor level.</p>
+                </div>
+              </div>
+
+              <div class="player-foot">
+                <span class="stream-pill" id="streamPill">Stream idle</span>
+                <span class="stream-stats" id="streamStats">0 frames · 0 dropped</span>
+              </div>
+            </section>
+
+            <aside class="dash-side">
+              <section class="card conn-card" aria-labelledby="dashConnHeading">
+                <p class="eyebrow" id="dashConnHeading">Headset link</p>
+                <h2 id="dashTitle">No headset connected</h2>
+                <p class="muted" id="dashSub">Use Connection Settings to pair with the VR app.</p>
+                <div class="conn-card-actions">
+                  <button class="btn btn-primary btn-full" id="dashConnectBtn" type="button">Connect headset</button>
+                  <button class="btn btn-danger-ghost btn-full" id="disconnectBtn" type="button" hidden>Disconnect</button>
+                </div>
+              </section>
+
+              <section class="card mic-card" aria-labelledby="micHeading">
+                <p class="eyebrow">Important limit</p>
+                <h3 id="micHeading">Standalone Quest: local audio only</h3>
+                <p class="muted">Horizon OS does not let a normal app send sound into another game's microphone. The headset app plays your mix as a local monitor. For game voice chat on PCVR, use a virtual audio cable.</p>
+                <button class="btn btn-ghost btn-full" type="button" data-routing-info>See routing options</button>
+              </section>
+            </aside>
           </div>
 
-          <div class="control-card">
-            <div class="control-head">
-              <label class="switch" for="monitorToggle">
-                <input type="checkbox" id="monitorToggle">
-                <span class="switch-track" aria-hidden="true"></span>
-              </label>
-              <label for="monitorToggle" class="control-label">Monitor on this device</label>
-            </div>
-            <label class="sr-only" for="sinkSelect">Monitor output device</label>
-            <select id="sinkSelect" class="select" disabled>
-              <option value="">System default output</option>
-            </select>
-            <p class="hint" id="sinkHint">Local playback is off. Turn it on to hear what you send.</p>
+          <div class="dash-grid">
+            <section class="card recent-card" aria-labelledby="recentHeading">
+              <header class="card-head">
+                <div>
+                  <p class="eyebrow">History</p>
+                  <h2 id="recentHeading">Recently played</h2>
+                </div>
+                <button class="btn btn-small btn-ghost" id="recentClearBtn" type="button">Clear</button>
+              </header>
+              <ul class="recent-list" id="recentList" aria-label="Recently played sounds"></ul>
+              <p class="empty" id="emptyRecent">Nothing played yet. Tap a soundboard pad or play a track, and it appears here for quick replay.</p>
+            </section>
+
+            <section class="card quick-card" aria-labelledby="quickHeading">
+              <header class="card-head">
+                <div>
+                  <p class="eyebrow">One-tap sounds</p>
+                  <h2 id="quickHeading">Quick soundboard</h2>
+                </div>
+                <button class="btn btn-small btn-ghost" id="quickOpenBtn" type="button">Edit pads</button>
+              </header>
+              <div class="quick-pads" id="quickPads"></div>
+              <p class="empty" id="quickPadsEmpty">No pads yet. Open the Soundboard to add or restore them.</p>
+            </section>
           </div>
-        </div>
+        </section>
 
-        <div class="player-foot">
-          <span class="stream-pill" id="streamPill">Stream idle</span>
-          <span class="stream-stats" id="streamStats">0 frames · 0 dropped</span>
-          <button class="link-btn" id="disconnectBtn" type="button" hidden>Disconnect</button>
-        </div>
-      </section>
-
-      <div class="lower-grid">
         <!-- SOUNDBOARD -->
-        <section class="card soundboard" aria-labelledby="soundboardHeading">
-          <header class="card-head">
-            <div>
-              <p class="eyebrow">Instant fun</p>
-              <h2 id="soundboardHeading">Soundboard</h2>
-            </div>
-            <div class="head-actions">
-              <button class="btn btn-small btn-ghost" id="resetPadsBtn" type="button" hidden>Reset</button>
-              <button class="btn btn-small btn-ghost" id="addPadBtn" type="button" hidden>+ Add pad</button>
-              <button class="btn btn-small" id="editPadsBtn" type="button" aria-pressed="false">Edit pads</button>
-            </div>
-          </header>
-          <div class="sound-grid" id="soundGrid" aria-live="off"></div>
-          <p class="hint" id="padHint">Tap a pad to play it for everyone. Use <strong>Edit pads</strong> to rename pads or assign your own uploads.</p>
+        <section class="view" id="viewSoundboard" data-view="soundboard" hidden>
+          <section class="card soundboard" aria-labelledby="soundboardHeading">
+            <header class="card-head">
+              <div>
+                <p class="eyebrow">Instant fun</p>
+                <h2 id="soundboardHeading">Soundboard</h2>
+              </div>
+              <div class="head-actions">
+                <button class="btn btn-small btn-ghost" id="resetPadsBtn" type="button" hidden>Reset</button>
+                <button class="btn btn-small btn-ghost" id="addPadBtn" type="button" hidden>+ Add pad</button>
+                <button class="btn btn-primary btn-small" id="editPadsBtn" type="button" aria-pressed="false">Edit pads</button>
+              </div>
+            </header>
+            <div class="sound-grid" id="soundGrid" aria-live="off"></div>
+            <p class="hint" id="padHint">Tap a pad to play it on the headset and monitor. Use <strong>Edit pads</strong> to rename pads, pick a color, choose an icon, or assign your own uploads.</p>
+          </section>
         </section>
 
-        <!-- LIBRARY / UPLOAD -->
-        <section class="card library" aria-labelledby="libraryHeading">
-          <header class="card-head">
-            <div>
-              <p class="eyebrow">MP3 · WAV · OGG · M4A · Video</p>
-              <h2 id="libraryHeading">Your library</h2>
-            </div>
-            <span class="count-badge" id="trackCount">0 files</span>
-          </header>
+        <!-- MUSIC LIBRARY -->
+        <section class="view" id="viewLibrary" data-view="library" hidden>
+          <section class="card library" aria-labelledby="libraryHeading">
+            <header class="card-head">
+              <div>
+                <p class="eyebrow">MP3 · WAV · OGG · M4A · FLAC</p>
+                <h2 id="libraryHeading">Music library</h2>
+              </div>
+              <span class="count-badge" id="trackCount">0 files</span>
+            </header>
 
-          <div class="dropzone" id="dropzone" role="button" tabindex="0" aria-label="Upload audio or video files. Drop files here or press Enter to browse.">
-            <span class="drop-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="28" height="28"><path d="M12 16V5m0 0L7.5 9.5M12 5l4.5 4.5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            </span>
-            <span class="drop-copy"><strong>Drop files here</strong><small>or click to browse. Audio and video are welcome.</small></span>
-            <input type="file" id="fileInput" multiple hidden accept=".mp3,.wav,.wave,.ogg,.oga,.opus,.m4a,.aac,.flac,.mp4,.m4v,.webm,.mov,.mkv,audio/*,video/*">
+            <div class="dropzone" id="dropzone" role="button" tabindex="0" aria-label="Upload audio files. Drop files here or press Enter to browse.">
+              <span class="drop-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="28" height="28"><path d="M12 16V5m0 0L7.5 9.5M12 5l4.5 4.5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </span>
+              <span class="drop-copy"><strong>Drop audio files here</strong><small>or click to browse. Files stay in this browser on this device.</small></span>
+              <input type="file" id="fileInput" multiple hidden accept=".mp3,.wav,.wave,.ogg,.oga,.opus,.m4a,.aac,.flac,.weba,audio/*">
+            </div>
+
+            <ul class="track-list" id="trackList" aria-label="Uploaded audio files"></ul>
+            <p class="empty" id="emptyLibrary">No music yet. Add a song, a sound effect, or a voice clip. For video files, open Video Audio.</p>
+          </section>
+        </section>
+
+        <!-- PLAYLISTS -->
+        <section class="view" id="viewPlaylists" data-view="playlists" hidden>
+          <section class="card playlist" aria-labelledby="playlistHeading">
+            <header class="card-head">
+              <div>
+                <p class="eyebrow">Queue</p>
+                <h2 id="playlistHeading">Playlists</h2>
+              </div>
+              <div class="head-actions">
+                <span class="count-badge" id="playlistCount">0 items</span>
+                <button class="btn btn-small btn-ghost" id="clearPlaylistBtn" type="button" hidden>Clear</button>
+              </div>
+            </header>
+            <ol class="playlist-list" id="playlistList"></ol>
+            <p class="empty" id="emptyPlaylist">Your playlist is empty. Use <strong>+ Playlist</strong> on a track in Music Library or Video Audio. Playback moves to the next item and wraps at the end.</p>
+          </section>
+        </section>
+
+        <!-- VIDEO AUDIO -->
+        <section class="view" id="viewVideo" data-view="video" hidden>
+          <section class="card library" aria-labelledby="videoHeading">
+            <header class="card-head">
+              <div>
+                <p class="eyebrow">MP4 · WebM · MOV · MKV</p>
+                <h2 id="videoHeading">Video audio</h2>
+              </div>
+              <span class="count-badge" id="videoCount">0 videos</span>
+            </header>
+
+            <div class="dropzone" id="videoDropzone" role="button" tabindex="0" aria-label="Upload video files to use their audio. Drop files here or press Enter to browse.">
+              <span class="drop-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="28" height="28"><rect x="3" y="5" width="18" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="m10 9 5 3-5 3V9Z" fill="currentColor"/></svg>
+              </span>
+              <span class="drop-copy"><strong>Drop video files here</strong><small>or click to browse. Only the audio track is sent. The picture is not shown.</small></span>
+              <input type="file" id="videoFileInput" multiple hidden accept=".mp4,.m4v,.webm,.mov,.mkv,.ogv,video/*">
+            </div>
+
+            <ul class="track-list" id="videoTrackList" aria-label="Uploaded video files"></ul>
+            <p class="empty" id="emptyVideo">No videos yet. Add a clip and its audio can be played to the headset, put in a playlist, or used for a pad.</p>
+          </section>
+        </section>
+
+        <!-- CONNECTION SETTINGS -->
+        <section class="view" id="viewConnection" data-view="connection" hidden>
+          <div class="conn-grid">
+            <section class="card conn-main" aria-labelledby="connMainHeading">
+              <header class="card-head">
+                <div>
+                  <p class="eyebrow">PC ↔ VR link</p>
+                  <h2 id="connMainHeading">Connection Settings</h2>
+                </div>
+              </header>
+              <p class="conn-detail" id="connDetail">No headset connected. Open VR Mic Player on the Quest, then connect from this page.</p>
+              <p class="target-hint" id="targetHint"></p>
+
+              <div class="conn-form">
+                <div class="field-group" id="hostFieldGroup">
+                  <label class="field-label" for="headsetHost">Headset address</label>
+                  <input class="text-input" id="headsetHost" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="192.168.1.50 or 192.168.1.50:8765">
+                  <p class="hint">Use the address shown in the VR app. Port 8765 is used when you do not type a port.</p>
+                </div>
+                <div class="field-group field-group--code">
+                  <label class="field-label" for="codeInput">Pairing code</label>
+                  <input class="code-input" id="codeInput" name="code" type="text" inputmode="latin" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="8" placeholder="ABC123" aria-describedby="pairError">
+                  <p class="hint">The 6-character code on the headset screen.</p>
+                </div>
+                <p class="form-error" id="pairError" role="alert"></p>
+                <div class="conn-actions">
+                  <button class="btn btn-primary" id="pairSubmit" type="button">Connect to headset</button>
+                  <button class="btn btn-danger-ghost" id="pairDisconnect" type="button" hidden>Disconnect</button>
+                </div>
+              </div>
+
+              <div class="scan-block" id="scanBlock">
+                <div class="scan-head">
+                  <div>
+                    <h3>Find a headset on Wi-Fi</h3>
+                    <p class="hint">Sends a local discovery request. The headset answers with its name and address, never the pairing code.</p>
+                  </div>
+                  <button class="btn btn-small" id="scanBtn" type="button">Scan Wi-Fi</button>
+                </div>
+                <p class="scan-status" id="scanStatus" role="status" aria-live="polite"></p>
+                <ul class="device-list" id="deviceList" aria-label="Found VR headsets"></ul>
+              </div>
+
+              <div class="steps">
+                <h3>How to connect</h3>
+                <ol>
+                  <li>Open VR Mic Player on the Quest and keep the app open.</li>
+                  <li>Connect the Quest and this computer to the same Wi-Fi network.</li>
+                  <li>Press <strong>Scan Wi-Fi</strong>, select your headset, and type the 6-character code. If the scan finds nothing, enter the address shown in the headset.</li>
+                  <li>When the status says <strong>Connected</strong>, soundboard pads and music play on the headset. If the Windows firewall asks, allow Node.js on private networks.</li>
+                </ol>
+              </div>
+            </section>
+
+            <aside class="conn-side">
+              <section class="card monitor-card" aria-labelledby="monitorHeading">
+                <header class="card-head">
+                  <div>
+                    <p class="eyebrow">PC audio output</p>
+                    <h2 id="monitorHeading">Monitor on this PC</h2>
+                  </div>
+                  <label class="switch" for="monitorToggle" aria-label="Monitor on this PC">
+                    <input type="checkbox" id="monitorToggle">
+                    <span class="switch-track" aria-hidden="true"></span>
+                  </label>
+                </header>
+                <label class="sr-only" for="sinkSelect">Monitor output device</label>
+                <select id="sinkSelect" class="select" disabled>
+                  <option value="">System default output</option>
+                </select>
+                <p class="hint" id="sinkHint">Local playback is off. Turn it on to hear what you send.</p>
+                <p class="hint">For PCVR, select a virtual audio cable input here, then select that cable as the microphone in your game. Monitor levels follow the Output volume slider; Mute silences both paths.</p>
+              </section>
+
+              <section class="card guide" aria-labelledby="guideHeading">
+                <header class="card-head">
+                  <div>
+                    <p class="eyebrow">Read this first</p>
+                    <h2 id="guideHeading">How the mic route works</h2>
+                  </div>
+                </header>
+                <div class="guide-body">
+                  <p><strong>Standalone Quest does not allow a normal app to feed audio into another app's microphone.</strong> The controller sends low-latency audio to the VR app, and the VR app plays it in your headset.</p>
+                  <ul class="check-list">
+                    <li><strong>Local monitor:</strong> hear the mix in the headset. Use the VR app volume and mute controls.</li>
+                    <li><strong>PCVR:</strong> turn on <em>Monitor on this PC</em>, choose a virtual audio cable as the output, and select that cable as the microphone in your game.</li>
+                    <li><strong>Standalone hardware:</strong> a device such as Voicemod VMKey can mix audio into a wired microphone path.</li>
+                  </ul>
+                  <button class="btn btn-ghost btn-full" type="button" data-routing-info>See routing options</button>
+                </div>
+              </section>
+            </aside>
           </div>
-
-          <ul class="track-list" id="trackList" aria-label="Uploaded files"></ul>
-          <p class="empty" id="emptyLibrary">No uploads yet. Add a song, a sound effect, a meme, or a video. The audio track of a video is used.</p>
         </section>
+      </main>
 
-        <!-- PLAYLIST -->
-        <section class="card playlist" aria-labelledby="playlistHeading">
-          <header class="card-head">
-            <div>
-              <p class="eyebrow">Queue</p>
-              <h2 id="playlistHeading">Playlist</h2>
-            </div>
-            <div class="head-actions">
-              <span class="count-badge" id="playlistCount">0 items</span>
-              <button class="btn btn-small btn-ghost" id="clearPlaylistBtn" type="button" hidden>Clear</button>
-            </div>
-          </header>
-          <ol class="playlist-list" id="playlistList"></ol>
-          <p class="empty" id="emptyPlaylist">Your playlist is empty. Use <strong>+ Playlist</strong> on a file to add it. Playback moves to the next item and wraps at the end.</p>
-        </section>
-
-        <!-- GUIDE -->
-        <aside class="card guide" aria-labelledby="guideHeading">
-          <header class="card-head">
-            <div>
-              <p class="eyebrow">Read this first</p>
-              <h2 id="guideHeading">How the mic route works</h2>
-            </div>
-          </header>
-          <div class="guide-body">
-            <p><strong>Standalone Quest does not allow a normal app to feed audio into another app's microphone.</strong> This controller still streams low-latency audio to the VR app, and the VR app plays it in your headset.</p>
-            <ul class="check-list">
-              <li><strong>Local monitor:</strong> hear the mix in the headset. Use the VR app volume and mute controls.</li>
-              <li><strong>PCVR:</strong> turn on <em>Monitor on this device</em>, choose a virtual audio cable as the output, and select that cable as the microphone in your game.</li>
-              <li><strong>Standalone hardware:</strong> a device such as Voicemod VMKey can mix audio into a wired microphone path.</li>
-            </ul>
-            <button class="btn btn-ghost btn-full" id="routingInfoBtn" type="button">See routing options</button>
-          </div>
-        </aside>
+      <div class="mini-player" id="miniPlayer" hidden>
+        <button class="mini-main" id="miniOpenBtn" type="button" title="Open dashboard">
+          <span class="mini-art" aria-hidden="true">♪</span>
+          <span class="mini-copy"><strong id="miniTrack">Nothing playing</strong><small id="miniMeta">Open dashboard for controls</small></span>
+        </button>
+        <div class="mini-actions">
+          <button class="icon-btn icon-btn--sm" id="miniToggleBtn" type="button" aria-label="Play">
+            <svg id="miniPlayIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5-11-6.5Z" fill="currentColor"/></svg>
+            <svg id="miniPauseIcon" viewBox="0 0 24 24" aria-hidden="true" hidden><rect x="6.5" y="5" width="4" height="14" rx="1.2" fill="currentColor"/><rect x="13.5" y="5" width="4" height="14" rx="1.2" fill="currentColor"/></svg>
+          </button>
+          <button class="icon-btn icon-btn--sm" id="miniStopBtn" type="button" aria-label="Stop all audio" title="Stop all audio">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>
+          </button>
+        </div>
       </div>
-    </main>
-
-    <footer class="footer">
-      <span>VR Mic Player · 48 kHz stereo · 20 ms frames · local network</span>
-      <span>Open source under the MIT License</span>
-    </footer>
-  </div>
-
-  <!-- PAIRING MODAL -->
-  <div class="overlay" id="pairModal" hidden>
-    <form class="modal-card" id="pairForm" autocomplete="off">
-      <p class="eyebrow">Pairing</p>
-      <h2>Connect to your headset</h2>
-      <p class="muted">Open VR Mic Player on your headset and type the 6-character code shown on its screen. Both devices must be on the same Wi-Fi.</p>
-      <label class="field-label" for="codeInput">Pairing code</label>
-      <input class="code-input" id="codeInput" name="code" type="text" inputmode="latin" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="8" placeholder="ABC123" aria-describedby="pairError">
-      <p class="form-error" id="pairError" role="alert"></p>
-      <div class="modal-actions">
-        <button class="btn btn-ghost" id="pairCancel" type="button">Cancel</button>
-        <button class="btn btn-primary" id="pairSubmit" type="submit">Connect</button>
-      </div>
-      <button class="btn btn-danger-ghost btn-full" id="pairDisconnect" type="button" hidden>Disconnect from headset</button>
-    </form>
+    </div>
   </div>
 
   <!-- PAD EDITOR -->
@@ -211,13 +392,24 @@
       <h2 id="padDialogTitle">Edit pad</h2>
       <div class="field-row">
         <div>
-          <label class="field-label" for="padEmoji">Icon</label>
-          <input class="text-input text-input--emoji" id="padEmoji" type="text" maxlength="4" aria-label="Pad emoji or short icon">
+          <label class="field-label" for="padEmoji">Icon (optional)</label>
+          <input class="text-input text-input--emoji" id="padEmoji" type="text" maxlength="4" aria-label="Pad emoji or short icon" placeholder="✨">
         </div>
         <div class="grow">
           <label class="field-label" for="padLabel">Label</label>
           <input class="text-input" id="padLabel" type="text" maxlength="22" placeholder="Pad name" required>
         </div>
+      </div>
+      <span class="field-label">Button color</span>
+      <div class="color-row" id="padColorRow" role="radiogroup" aria-label="Pad color">
+        <label class="color-swatch color-swatch--c0"><input type="radio" name="padColor" value="0"><span></span></label>
+        <label class="color-swatch color-swatch--c1"><input type="radio" name="padColor" value="1"><span></span></label>
+        <label class="color-swatch color-swatch--c2"><input type="radio" name="padColor" value="2"><span></span></label>
+        <label class="color-swatch color-swatch--c3"><input type="radio" name="padColor" value="3"><span></span></label>
+        <label class="color-swatch color-swatch--c4"><input type="radio" name="padColor" value="4"><span></span></label>
+        <label class="color-swatch color-swatch--c5"><input type="radio" name="padColor" value="5"><span></span></label>
+        <label class="color-swatch color-swatch--c6"><input type="radio" name="padColor" value="6"><span></span></label>
+        <label class="color-swatch color-swatch--c7"><input type="radio" name="padColor" value="7"><span></span></label>
       </div>
       <label class="field-label" for="padSource">Sound</label>
       <select class="select" id="padSource"></select>
@@ -241,8 +433,8 @@
         <p><strong>PCVR with a virtual audio cable (works without root):</strong></p>
         <ol>
           <li>Install a virtual audio cable on the PC, for example VB-CABLE or VoiceMeeter.</li>
-          <li>Open this controller in Chrome or Edge on the PC at <code>http://localhost:8765</code> (or another HTTPS/localhost address).</li>
-          <li>Turn on <em>Monitor on this device</em> and pick the cable's input as the output device.</li>
+          <li>Open this controller in Chrome or Edge on the PC at <code>http://localhost:8765</code> (or another HTTPS/localhost address). Connect it to your headset in <strong>Connection Settings</strong> if you also want headset monitoring.</li>
+          <li>In <strong>Connection Settings</strong>, turn on <em>Monitor on this PC</em> and pick the cable's input as the output device.</li>
           <li>In Windows, SteamVR, and your game, select the cable's output as the microphone. Select the Oculus virtual microphone in the game only if you do not want the soundboard in voice chat.</li>
         </ol>
         <p><strong>Standalone Quest with a hardware mixer:</strong> a device such as Voicemod VMKey can combine your voice and phone audio into a wired microphone signal that connects to the Quest through a USB-C adapter that supports microphone input. Check the vendor's current Quest instructions before buying.</p>

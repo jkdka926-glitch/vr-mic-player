@@ -35,6 +35,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicLong
@@ -53,6 +54,7 @@ class RelayServer(
     private val port: Int,
     initialCode: String,
     private val deviceName: String,
+    private val onPadsChanged: (List<VrPad>) -> Unit = {},
 ) {
     private val assets: AssetManager = context.applicationContext.assets
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -95,6 +97,19 @@ class RelayServer(
         closeController(4002, "Disconnected by headset")
     }
 
+    /**
+     * Send a remote-control action from the headset to the paired browser.
+     * Returns false when no controller is connected.
+     */
+    fun sendCommand(action: String, padId: String? = null, loop: Boolean? = null): Boolean {
+        val connection = controller.get() ?: return false
+        val message = JSONObject().put("type", "command").put("action", action)
+        if (padId != null) message.put("padId", padId.take(64))
+        if (loop != null) message.put("value", loop)
+        scope.launch { connection.sendText(message.toString()) }
+        return true
+    }
+
     private fun closeController(closeCode: Short, reason: String) {
         val current = controller.getAndSet(null) ?: return
         scope.launch { withTimeoutOrNull(500) { runCatching { current.close(closeCode, reason) } } }
@@ -125,7 +140,7 @@ class RelayServer(
         routing {
             get("/api/health") {
                 call.respondText(
-                    """{"ok":true,"service":"vr-mic-player-embedded","protocol":1}""",
+                    """{"ok":true,"service":"vr-mic-player-embedded","protocol":1,"embedded":true,"discoveryPort":${DiscoveryProtocol.PORT}}""",
                     ContentType.Application.Json,
                 )
             }
@@ -186,7 +201,9 @@ class RelayServer(
             .put("muted", snapshot.muted)
             .put("transport", snapshot.transport)
             .put("track", snapshot.track ?: JSONObject.NULL)
-            .put("loop", false)
+            .put("loop", snapshot.loop)
+            .put("positionMs", snapshot.positionMs)
+            .put("durationMs", snapshot.durationMs)
         return JSONObject()
             .put("type", "welcome")
             .put("protocol", 1)
@@ -255,7 +272,24 @@ class RelayServer(
             "status" -> {
                 val transport = message.optString("transport").takeIf { it == "playing" || it == "paused" || it == "stopped" } ?: "stopped"
                 val track = if (message.isNull("track")) null else message.optString("track").take(200).ifEmpty { null }
-                StreamHub.update { it.copy(transport = transport, track = track) }
+                val loop = message.optBoolean("loop", false)
+                val positionMs = message.optDouble("positionMs", 0.0).takeIf { it.isFinite() }?.toLong()?.coerceAtLeast(0L) ?: 0L
+                val durationMs = message.optDouble("durationMs", 0.0).takeIf { it.isFinite() }?.toLong()?.coerceAtLeast(0L) ?: 0L
+                StreamHub.update {
+                    it.copy(
+                        transport = transport,
+                        track = track,
+                        loop = loop,
+                        positionMs = positionMs,
+                        durationMs = durationMs,
+                    )
+                }
+            }
+            "soundboard" -> {
+                val rawPads: JSONArray = message.optJSONArray("pads") ?: JSONArray()
+                val pads = PadCodec.parsePads(rawPads)
+                StreamHub.update { it.copy(pads = pads) }
+                runCatching { onPadsChanged(pads) }
             }
             "ping" -> {
                 val pong = JSONObject().put("type", "pong")

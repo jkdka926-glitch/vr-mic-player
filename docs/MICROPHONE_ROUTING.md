@@ -53,7 +53,7 @@ game's audio API, and the capture preset the game uses.
 | --- | --- | --- |
 | Standalone Quest + this APK, local monitor | **No** | You hear the mix in the headset. The game microphone is not affected. |
 | Standalone Quest + this APK, speakers turned up | **Not supported** | The game's microphone might pick up speaker sound. Do not rely on it: echo, feedback, noise, and it fails with earphones. This app does not capture the microphone. |
-| PCVR (Link, Air Link, Steam Link, Virtual Desktop) + Node relay + virtual audio cable | **Yes, when the game accepts the cable as its microphone** | This is the supported no-root route. Not tested with a real game here. |
+| PCVR (Link, Air Link, Steam Link, Virtual Desktop) + PC controller monitor + virtual audio cable | **Yes, when the game accepts the cable as its microphone** | This is the supported no-root route. The headset app is optional here. Not tested with a real game here. |
 | Standalone Quest + hardware mixer (for example Voicemod VMKey) | **Vendor says yes; not tested here** | The mixer sends a wired microphone signal into the Quest's USB-C port. Requires compatible hardware and a USB-C adapter that supports microphone input. |
 | Rooted or modified system + privileged injector | **Possibly, per app** | Experimental, unsupported by this project, and not included. May break system audio. |
 
@@ -72,22 +72,33 @@ uses the other end of the cable as its microphone.
    npm install
    npm start
    ```
-4. Open the printed `http://localhost:8765/?code=...` link in **Chrome** or
-   **Edge on the PC**. `localhost` is a secure context, so output device
-   selection is available. (A plain `http://192.168.x.x` page is not a secure
-   context and cannot list audio output devices.)
-5. In the controller, turn on **Monitor on this device** and select the cable's
-   playback device (for example **CABLE Input** or **VoiceMeeter Input**) in
-   the dropdown under it.
+4. Open `http://localhost:8765/` in **Chrome** or **Edge on the PC**.
+   `localhost` is a secure context, so output device selection is available.
+   The page opens **Connection Settings**. For the pure PCVR cable route you do
+   not need to connect a headset: skip the headset fields and use the
+   **Monitor on this PC** card. (The terminal also prints a monitor-only link
+   with `?standalone=1&code=...`; that mode is explicitly labeled as the local
+   PC relay, not a VR headset.)
+5. In **Connection Settings**, turn on **Monitor on this PC** and select the
+   cable's playback device (for example **CABLE Input** or **VoiceMeeter
+   Input**) in the dropdown under it.
 6. In Windows, SteamVR, and your game's voice settings, choose the matching
    cable recording device as the microphone (for example **CABLE Output**).
 7. Play a pad or a track. The cable carries the mix into the game microphone.
 
+If you also want the same clips in the headset, connect the PC page to the
+headset app in **Connection Settings** (Scan Wi-Fi, or enter the headset
+address and code) while keeping the PC monitor on the cable. The PCVR cable
+path itself does not require the headset or the Android app.
+
 Important notes:
 
 - The headset is not needed for this route. Run the game as PCVR. The Node relay
-  is a controller host and test relay; it does not send audio to the Android
-  app. Audio reaches the game through the PC's virtual cable.
+  hosts the PC controller page and discovery; in monitor-only mode it does not
+  connect to the Android app. When you do connect the PC page to the headset in
+  Connection Settings, the page opens a direct WebSocket to the headset app for
+  headset monitoring/control. The game microphone path still uses the PC's
+  virtual cable.
 - With a single cable, the game microphone carries the soundboard only; your
   real voice is not mixed in. To combine your voice with clips, use
   VoiceMeeter (or a hardware mixer) and select the combined output as the game

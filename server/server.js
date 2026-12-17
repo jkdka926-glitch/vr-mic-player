@@ -8,6 +8,7 @@ import { dirname, extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { RelayCore, generateCode } from './relay.js';
+import { DISCOVERY_PORT, discoverHeadsets } from './discovery.js';
 import { isValidCode, normalizeCode, PROTOCOL_VERSION } from '../web/js/protocol.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -67,19 +68,44 @@ export function startRelay(options = {}) {
     log: options.quiet ? () => {} : (line) => console.log(`[relay] ${line}`),
   });
 
-  const server = http.createServer((req, res) => {
+  const server = http.createServer(async (req, res) => {
     securityHeaders(res);
-    let pathname = '/';
+    let url;
     try {
-      pathname = new URL(req.url, 'http://localhost').pathname;
+      url = new URL(req.url, 'http://localhost');
     } catch {
       res.writeHead(400).end('Bad request');
       return;
     }
+    const pathname = url.pathname;
 
     if (pathname === '/api/health') {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-      res.end(JSON.stringify({ ok: true, service: 'vr-mic-player-relay', protocol: PROTOCOL_VERSION }));
+      res.end(JSON.stringify({
+        ok: true,
+        service: 'vr-mic-player-relay',
+        protocol: PROTOCOL_VERSION,
+        // false tells the controller this page is hosted on a PC relay, not inside the headset app.
+        embedded: false,
+        discoveryPort: DISCOVERY_PORT,
+      }));
+      return;
+    }
+
+    if (pathname === '/api/discover') {
+      if (req.method !== 'GET') {
+        res.writeHead(405, { Allow: 'GET' }).end('Method not allowed');
+        return;
+      }
+      const timeoutMs = Math.max(300, Math.min(Number(url.searchParams.get('timeout')) || 1500, 3000));
+      try {
+        const devices = await discoverHeadsets({ timeoutMs });
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({ devices, discoveryPort: DISCOVERY_PORT }));
+      } catch (error) {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({ devices: [], error: error.message }));
+      }
       return;
     }
 
@@ -261,7 +287,7 @@ async function main() {
   }
   if (!code) code = generateCode();
 
-  const relay = startRelay({ port, code });
+  const relay = startRelay({ port, code, vrName: 'Local PC relay (monitor only, no VR)' });
   try {
     await relay.ready;
   } catch (error) {
@@ -270,12 +296,11 @@ async function main() {
     process.exit(1);
   }
 
-  const lan = getLanAddresses();
-  console.log('\nVR Mic Player relay is running.');
-  console.log(`  Pairing code: ${relay.relay.code}`);
-  console.log(`  On this computer:  http://localhost:${relay.port}/?code=${relay.relay.code}`);
-  for (const ip of lan) console.log(`  On your network:   http://${ip}:${relay.port}/?code=${relay.relay.code}`);
-  if (lan.length === 0) console.log('  No LAN address found. Connect this computer to Wi-Fi or Ethernet.');
+  console.log('\nVR Mic Player PC controller is running.');
+  console.log(`  PC controller page:  http://localhost:${relay.port}/`);
+  console.log('  -> Open that page, then use Connection Settings to scan Wi-Fi or enter your headset address.');
+  console.log(`  Monitor-only mode:   http://localhost:${relay.port}/?standalone=1&code=${relay.relay.code}`);
+  console.log('  -> Monitor-only plays in this PC browser (for PCVR virtual cables). It does not connect to a VR headset.');
   console.log('\nKeep this window open. Press Ctrl+C to stop.\n');
 
   const shutdown = async () => {

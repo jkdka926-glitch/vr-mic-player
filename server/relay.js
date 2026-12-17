@@ -30,7 +30,10 @@ export class RelayCore extends EventEmitter {
       transport: 'stopped',
       track: null,
       loop: false,
+      positionMs: 0,
+      durationMs: 0,
     };
+    this.pads = [];
     this.stats = { pcmPackets: 0, pcmBytes: 0 };
   }
 
@@ -97,7 +100,23 @@ export class RelayCore extends EventEmitter {
         if (['playing', 'paused', 'stopped'].includes(message.transport)) this.state.transport = message.transport;
         if (typeof message.track === 'string' || message.track === null) this.state.track = message.track;
         if (typeof message.loop === 'boolean') this.state.loop = message.loop;
+        if (Number.isFinite(Number(message.positionMs))) this.state.positionMs = Math.max(0, Math.round(Number(message.positionMs)));
+        if (Number.isFinite(Number(message.durationMs))) this.state.durationMs = Math.max(0, Math.round(Number(message.durationMs)));
         this.emit('status', { ...this.state });
+        break;
+      }
+      case 'soundboard': {
+        const pads = Array.isArray(message.pads) ? message.pads.slice(0, 64) : [];
+        this.pads = pads
+          .filter((pad) => pad && typeof pad.id === 'string' && pad.id.trim())
+          .map((pad) => ({
+            id: pad.id.slice(0, 64),
+            label: typeof pad.label === 'string' ? pad.label.slice(0, 40) || 'Pad' : 'Pad',
+            emoji: typeof pad.emoji === 'string' ? pad.emoji.slice(0, 8) || '✨' : '✨',
+            color: Number.isFinite(Number(pad.color)) ? Math.abs(Math.trunc(Number(pad.color))) % 8 : 0,
+            kind: ['builtin', 'custom', 'missing'].includes(pad.kind) ? pad.kind : 'custom',
+          }));
+        this.emit('soundboard', this.pads);
         break;
       }
       case 'ping':

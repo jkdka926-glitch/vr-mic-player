@@ -20,7 +20,19 @@ const STORAGE = {
   settings: 'vrmic.settings.v1',
   playlist: 'vrmic.playlist.v1',
   pads: 'vrmic.pads.v1',
+  recent: 'vrmic.recent.v1',
+  target: 'vrmic.target.v1',
 };
+
+const VIEW_META = {
+  dashboard: { title: 'Dashboard', eyebrow: 'Control center' },
+  soundboard: { title: 'Soundboard', eyebrow: 'Instant sounds' },
+  library: { title: 'Music Library', eyebrow: 'Your uploads' },
+  playlists: { title: 'Playlists', eyebrow: 'Queue and auto-advance' },
+  video: { title: 'Video Audio', eyebrow: 'Audio from video files' },
+  connection: { title: 'Connection Settings', eyebrow: 'Pair your headset' },
+};
+const VIEWS = Object.keys(VIEW_META);
 
 const BUILTIN_SOUNDS = [
   { file: 'airhorn.wav', label: 'Air Horn', emoji: '📣' },
@@ -71,6 +83,15 @@ const dom = {
   connPill: $('connPill'),
   connText: $('connText'),
   pairBtn: $('pairBtn'),
+  sideConnDot: $('sideConnDot'),
+  sideVrName: $('sideVrName'),
+  sideTarget: $('sideTarget'),
+  pageEyebrow: $('pageEyebrow'),
+  pageTitle: $('pageTitle'),
+  content: $('content'),
+  views: [...document.querySelectorAll('.view')],
+  navItems: [...document.querySelectorAll('.nav-item[data-view]')],
+
   playerCard: $('playerCard'),
   trackTitle: $('trackTitle'),
   trackMeta: $('trackMeta'),
@@ -86,12 +107,20 @@ const dom = {
   muteBtn: $('muteBtn'),
   volume: $('volume'),
   volumeValue: $('volumeValue'),
-  monitorToggle: $('monitorToggle'),
-  sinkSelect: $('sinkSelect'),
-  sinkHint: $('sinkHint'),
   streamPill: $('streamPill'),
   streamStats: $('streamStats'),
   disconnectBtn: $('disconnectBtn'),
+
+  dashTitle: $('dashTitle'),
+  dashSub: $('dashSub'),
+  dashConnectBtn: $('dashConnectBtn'),
+  quickOpenBtn: $('quickOpenBtn'),
+  quickPads: $('quickPads'),
+  quickPadsEmpty: $('quickPadsEmpty'),
+  recentList: $('recentList'),
+  emptyRecent: $('emptyRecent'),
+  recentClearBtn: $('recentClearBtn'),
+
   soundGrid: $('soundGrid'),
   padHint: $('padHint'),
   editPadsBtn: $('editPadsBtn'),
@@ -102,17 +131,43 @@ const dom = {
   fileInput: $('fileInput'),
   trackList: $('trackList'),
   emptyLibrary: $('emptyLibrary'),
+  videoCount: $('videoCount'),
+  videoDropzone: $('videoDropzone'),
+  videoFileInput: $('videoFileInput'),
+  videoTrackList: $('videoTrackList'),
+  emptyVideo: $('emptyVideo'),
   playlistCount: $('playlistCount'),
   clearPlaylistBtn: $('clearPlaylistBtn'),
   playlistList: $('playlistList'),
   emptyPlaylist: $('emptyPlaylist'),
-  routingInfoBtn: $('routingInfoBtn'),
-  pairModal: $('pairModal'),
-  pairForm: $('pairForm'),
+
+  headsetHost: $('headsetHost'),
+  hostFieldGroup: $('hostFieldGroup'),
+  targetHint: $('targetHint'),
+  connDetail: $('connDetail'),
   codeInput: $('codeInput'),
   pairError: $('pairError'),
-  pairCancel: $('pairCancel'),
+  pairSubmit: $('pairSubmit'),
   pairDisconnect: $('pairDisconnect'),
+  scanBlock: $('scanBlock'),
+  scanBtn: $('scanBtn'),
+  scanStatus: $('scanStatus'),
+  deviceList: $('deviceList'),
+
+  monitorToggle: $('monitorToggle'),
+  sinkSelect: $('sinkSelect'),
+  sinkHint: $('sinkHint'),
+
+  miniPlayer: $('miniPlayer'),
+  miniOpenBtn: $('miniOpenBtn'),
+  miniTrack: $('miniTrack'),
+  miniMeta: $('miniMeta'),
+  miniToggleBtn: $('miniToggleBtn'),
+  miniPlayIcon: $('miniPlayIcon'),
+  miniPauseIcon: $('miniPauseIcon'),
+  miniStopBtn: $('miniStopBtn'),
+
+  routingInfoBtns: [...document.querySelectorAll('[data-routing-info]')],
   routingModal: $('routingModal'),
   routingCloseBtn: $('routingCloseBtn'),
   padDialog: $('padDialog'),
@@ -136,14 +191,25 @@ const state = {
   reconnectAttempts: 0,
   reconnectTimer: null,
   pingTimer: null,
+  statusTimer: null,
   rttMs: null,
   vrName: 'VR headset',
+  lastServerError: '',
+
+  embedded: false,
+  standalone: false,
+  target: null,
+  devices: [],
+  scanning: false,
+  view: 'dashboard',
+  everConnected: false,
 
   tracks: [],
   playlist: [],
   pads: [],
   editingPads: false,
   editingPadId: null,
+  recent: [],
 
   currentTrackId: null,
   currentElement: null,
@@ -151,6 +217,7 @@ const state = {
   playing: false,
   loopTrack: false,
   duration: 0,
+  activePads: new Set(),
 
   volume: 0.8,
   muted: false,
@@ -317,23 +384,201 @@ function updateMonitorUi() {
   }
 }
 
+// ---------- Navigation ----------
+function showView(name, { animate = true } = {}) {
+  const next = VIEWS.includes(name) ? name : 'dashboard';
+  const changed = state.view !== next;
+  state.view = next;
+  for (const section of dom.views) section.hidden = section.dataset.view !== next;
+  for (const button of dom.navItems) {
+    const active = button.dataset.view === next;
+    button.classList.toggle('is-active', active);
+    if (active) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  }
+  dom.pageTitle.textContent = VIEW_META[next].title;
+  dom.pageEyebrow.textContent = VIEW_META[next].eyebrow;
+  if (changed) {
+    try {
+      const url = new URL(location.href);
+      url.hash = next;
+      history.replaceState(null, '', url);
+    } catch { /* ignore */ }
+    if (animate) {
+      const section = dom.views.find((item) => item.dataset.view === next);
+      if (section) {
+        section.classList.remove('view-enter');
+        void section.offsetWidth;
+        section.classList.add('view-enter');
+      }
+    }
+    window.scrollTo({ top: 0, behavior: animate ? 'smooth' : 'auto' });
+  }
+  updateMiniPlayer();
+}
+
+function updateMiniPlayer() {
+  const track = currentTrack();
+  const show = Boolean(state.currentElement && state.view !== 'dashboard');
+  dom.miniPlayer.hidden = !show;
+  if (!show) return;
+  dom.miniTrack.textContent = track ? track.name : 'Nothing playing';
+  dom.miniMeta.textContent = state.playing ? 'Playing now · open dashboard' : 'Paused · open dashboard';
+  dom.miniPlayIcon.toggleAttribute('hidden', state.playing);
+  dom.miniPauseIcon.toggleAttribute('hidden', !state.playing);
+  dom.miniToggleBtn.setAttribute('aria-label', state.playing ? 'Pause' : 'Play');
+  dom.miniToggleBtn.title = state.playing ? 'Pause' : 'Play';
+  dom.miniPlayer.classList.toggle('is-playing', state.playing);
+}
+
 // ---------- Connection ----------
+function sameOriginTarget(kind = 'headset') {
+  const secure = location.protocol === 'https:';
+  const port = location.port ? Number(location.port) : (secure ? 443 : 80);
+  return { host: location.hostname.replace(/^\[|\]$/g, ''), port, secure, kind };
+}
+
+/** Parse "192.168.1.50", "192.168.1.50:8765" or a full URL. */
+function parseHostInput(raw) {
+  let value = String(raw || '').trim();
+  if (!value) return null;
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) value = `http://${value}`;
+  try {
+    const url = new URL(value);
+    const secure = url.protocol === 'https:' || url.protocol === 'wss:';
+    if (!['http:', 'https:', 'ws:', 'wss:'].includes(url.protocol)) return null;
+    let host = url.hostname;
+    if (!host) return null;
+    if (host.startsWith('[') && host.endsWith(']')) host = host.slice(1, -1);
+    if (/\s/.test(host)) return null;
+    const port = url.port ? Number(url.port) : (secure ? 443 : 8765);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
+    return { host, port, secure };
+  } catch {
+    return null;
+  }
+}
+
+function hostForUrl(host) {
+  return host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+}
+
+function formatHostPort(target) {
+  return `${hostForUrl(target.host)}:${target.port}`;
+}
+
+function targetLabel() {
+  if (!state.target) return 'no target';
+  if (state.target.kind === 'relay') return 'the local PC relay';
+  return formatHostPort(state.target);
+}
+
+function wsUrlFor(target) {
+  const scheme = target.secure ? 'wss' : 'ws';
+  return `${scheme}://${hostForUrl(target.host)}:${target.port}/ws?role=controller&code=${encodeURIComponent(state.code)}`;
+}
+
+function showConnectionError(message) {
+  dom.pairError.textContent = message || '';
+}
+
+function refreshConnCopy() {
+  const status = state.connection;
+  const target = targetLabel();
+  const rtt = Number.isFinite(state.rttMs) ? `${Math.round(state.rttMs)} ms ping` : '';
+  let title = 'No headset connected';
+  let sub = 'Use Connection Settings to pair with the VR app.';
+  let detail = 'No headset connected. Open VR Mic Player on the Quest, then connect from this page.';
+
+  if (status === 'connected') {
+    title = state.vrName;
+    if (state.standalone || state.target?.kind === 'relay') {
+      sub = 'Connected to the local PC relay. Monitor-only mode: this is not a VR headset.';
+      detail = `Connected to ${state.vrName} at ${target}. Audio plays in this browser only. Scan Wi-Fi or enter a headset address to control VR audio.`;
+    } else if (state.embedded) {
+      sub = `Direct link to this headset · ${target}${rtt ? ` · ${rtt}` : ''}`;
+      detail = `Connected to ${state.vrName} at ${target}. This page is served by the VR app, so the link is direct.`;
+    } else {
+      sub = `Connected over Wi-Fi · ${target}${rtt ? ` · ${rtt}` : ''}`;
+      detail = `Connected to ${state.vrName} at ${target}. Soundboard pads and audio are sent directly to the headset.`;
+    }
+  } else if (status === 'connecting') {
+    title = 'Connecting…';
+    sub = `Opening a WebSocket to ${target}.`;
+    detail = `Connecting to ${target}… Keep the VR app open on the headset.`;
+  } else if (status === 'reconnecting') {
+    title = 'Connection lost — retrying';
+    sub = `Trying ${target} again. Check Wi-Fi, the headset address, and that the VR app is open.`;
+    detail = `Cannot reach ${target} right now. Retrying automatically. Check that both devices use the same Wi-Fi and the headset app is still running.`;
+  } else if (status === 'error') {
+    title = 'Connection problem';
+    sub = state.lastServerError || dom.pairError.textContent || 'Check the address and pairing code, then try again.';
+    detail = sub;
+  } else if (status === 'disconnected' && state.standalone) {
+    title = 'PC relay disconnected';
+    sub = 'Monitor-only mode is off. Open Connection Settings to connect again or find a headset.';
+    detail = 'The local PC relay connection is closed. Use Connection Settings to reconnect or connect a real headset.';
+  }
+  dom.dashTitle.textContent = title;
+  dom.dashSub.textContent = sub;
+  dom.connDetail.textContent = detail;
+  dom.dashConnectBtn.textContent = status === 'connected' || status === 'connecting' || status === 'reconnecting'
+    ? 'Connection settings'
+    : 'Connect headset';
+  if (status !== 'error') {
+    // Keep an explicit wrong-code message until the user edits the fields.
+  }
+}
+
+function applyModeUi() {
+  const embedded = state.embedded;
+  dom.scanBlock.hidden = embedded;
+  dom.hostFieldGroup.hidden = embedded;
+  if (embedded) {
+    dom.targetHint.textContent = 'This controller page is served by the VR app in your headset. Type the 6-character code shown on the headset, then press Connect.';
+    dom.pairSubmit.textContent = 'Connect to this headset';
+  } else if (state.standalone && state.target?.kind === 'relay') {
+    dom.targetHint.textContent = 'Monitor-only mode: this page is connected to the local PC relay, not to a VR headset. To control VR audio, disconnect, scan Wi-Fi, or enter the headset address and its pairing code.';
+    dom.pairSubmit.textContent = 'Connect to headset';
+  } else {
+    dom.targetHint.textContent = 'This page is served by the PC relay. It connects directly to the headset app over Wi-Fi. Press Scan Wi-Fi or type the headset address, then enter the pairing code.';
+    dom.pairSubmit.textContent = 'Connect to headset';
+  }
+}
+
 function setConnection(status, detail = '') {
   state.connection = status;
   dom.connPill.className = `conn-pill is-${status}`;
   let text = detail;
-  if (status === 'idle' || status === 'disconnected') text = 'Not connected';
+  if (status === 'idle' || status === 'disconnected') text = state.standalone ? 'PC relay disconnected' : 'Not connected';
   else if (status === 'connecting') text = 'Connecting…';
   else if (status === 'reconnecting') text = 'Reconnecting…';
   else if (status === 'connected') text = `Connected to ${state.vrName}`;
   else if (status === 'error') text = detail || 'Connection error';
   dom.connText.textContent = text;
+  dom.sideConnDot.className = `side-dot is-${status}`;
+  dom.sideVrName.textContent = status === 'connected' ? state.vrName : (status === 'connecting' ? 'Connecting…' : status === 'reconnecting' ? 'Reconnecting…' : 'No headset connected');
+  dom.sideTarget.textContent = status === 'connected'
+    ? (state.standalone ? 'Local PC relay (monitor only)' : formatHostPort(state.target || sameOriginTarget()))
+    : status === 'reconnecting' || status === 'connecting'
+      ? `Target: ${targetLabel()}`
+      : 'Open Connection Settings';
   const active = status === 'connected' || status === 'connecting' || status === 'reconnecting';
-  dom.pairBtn.textContent = status === 'connected' ? 'Pairing' : 'Pair';
-  dom.pairBtn.disabled = status === 'connecting' || status === 'reconnecting';
+  dom.pairBtn.textContent = active ? 'Connection' : 'Connect';
   dom.disconnectBtn.hidden = !active;
-  dom.pairDisconnect.hidden = status !== 'connected';
+  dom.pairDisconnect.hidden = !active;
+  refreshConnCopy();
   updateStreamUi();
+}
+
+function updateStreamUi() {
+  const connected = state.connection === 'connected';
+  const live = connected && engine.initialized;
+  dom.streamPill.textContent = live ? 'Streaming · 48 kHz stereo' : connected ? 'Connected · waiting for audio' : 'Stream idle';
+  dom.streamPill.classList.toggle('is-live', live);
+  const rtt = Number.isFinite(state.rttMs) ? ` · ${Math.round(state.rttMs)} ms ping` : '';
+  dom.streamStats.textContent = `${state.framesSent.toLocaleString()} frames · ${state.framesDropped} dropped${rtt}`;
+  if (connected) refreshConnCopy();
 }
 
 function sendJson(message) {
@@ -366,13 +611,18 @@ function openSocket() {
   clearTimeout(state.reconnectTimer);
   state.reconnectTimer = null;
   if (!state.code) return;
+  if (!state.target) {
+    setConnection('idle');
+    showView('connection');
+    showConnectionError('Choose a headset first. Press Scan Wi-Fi or enter its address.');
+    return;
+  }
   closeSocketSilently();
   stopPing();
 
   let ws;
   try {
-    const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    ws = new WebSocket(`${scheme}//${location.host}/ws?role=controller&code=${encodeURIComponent(state.code)}`);
+    ws = new WebSocket(wsUrlFor(state.target));
   } catch {
     setConnection('error', 'Cannot open the connection');
     return;
@@ -409,6 +659,53 @@ function openSocket() {
   };
 }
 
+function sendSoundboard() {
+  if (!state.ws || state.ws.readyState !== WebSocket.OPEN) return;
+  const pads = state.pads.slice(0, 64).map((pad) => {
+    const resolved = resolvePadSource(pad);
+    const kind = !resolved ? 'missing' : pad.source?.builtin ? 'builtin' : 'custom';
+    return {
+      id: String(pad.id).slice(0, 64),
+      label: String(pad.label || 'Pad').slice(0, 40),
+      emoji: String(pad.emoji || '✨').slice(0, 8),
+      color: Math.abs(Number(pad.color) || 0) % 8,
+      kind,
+    };
+  });
+  sendJson({ type: 'soundboard', pads });
+}
+
+function handleHeadsetCommand(message) {
+  const action = message.action;
+  if (action === 'pause') {
+    pauseMain();
+  } else if (action === 'resume') {
+    if (state.playing) return;
+    if (state.currentElement) playMain();
+    else onPlayClick();
+  } else if (action === 'toggle') {
+    if (state.playing) pauseMain();
+    else if (state.currentElement) playMain();
+    else onPlayClick();
+  } else if (action === 'stop' || action === 'stop_all') {
+    stopMain();
+  } else if (action === 'next') {
+    stepPlaylist(1);
+  } else if (action === 'prev') {
+    stepPlaylist(-1);
+  } else if (action === 'loop') {
+    const value = Boolean(message.value);
+    if (state.loopTrack !== value) {
+      state.loopTrack = value;
+      saveSettings();
+      updateTransportUi();
+    }
+    sendStatus();
+  } else if (action === 'trigger_pad' && typeof message.padId === 'string') {
+    playPad(message.padId, { force: true });
+  }
+}
+
 function handleServerMessage(message) {
   if (!message || typeof message.type !== 'string') return;
 
@@ -416,13 +713,16 @@ function handleServerMessage(message) {
     const wasReconnect = state.reconnectAttempts > 0 || state.everConnected;
     state.everConnected = true;
     state.reconnectAttempts = 0;
+    state.lastServerError = '';
     state.vrName = message.session?.vr?.name || 'VR headset';
     setConnection('connected');
     startPing();
     // Re-send the full control state after every (re)connect.
     applyVolumeAndSend(false);
     sendJson({ type: 'command', action: 'mute', value: state.muted });
+    sendSoundboard();
     sendStatus();
+    if (state.view === 'connection') showView('dashboard');
     if (wasReconnect) toast(`Reconnected to ${state.vrName}.`, 'good');
     else toast(`Connected to ${state.vrName}.`, 'good');
     return;
@@ -435,16 +735,12 @@ function handleServerMessage(message) {
   }
 
   if (message.type === 'error') {
+    state.lastServerError = message.message || (message.code === 'bad_code' ? 'Invalid pairing code.' : 'The headset refused the connection.');
     return;
   }
 
   if (message.type === 'command') {
-    if (message.action === 'pause') pauseMain();
-    else if (message.action === 'stop') stopMain();
-    else if (message.action === 'toggle') {
-      if (state.playing) pauseMain();
-      else onPlayClick();
-    }
+    handleHeadsetCommand(message);
   }
 }
 
@@ -456,28 +752,34 @@ function onSocketClosed(event) {
   }
   if (event.code === WS_CLOSE_INVALID) {
     state.manualClose = true;
+    state.lastServerError = 'Wrong pairing code';
     setConnection('error', 'Wrong pairing code');
-    showPairModal('That code is not valid. Check the 6-character code in the headset app and try again.');
+    const reason = state.lastServerError === 'Invalid pairing code.' ? 'That code is not valid.' : 'That code is not valid.';
+    showConnectionError(`${reason} Check the 6-character code in the headset app and try again.`);
+    toast('The headset rejected the pairing code.', 'error', 4500);
+    showView('connection');
+    setTimeout(() => { dom.codeInput.focus(); dom.codeInput.select(); }, 60);
     return;
   }
   if (event.code === WS_CLOSE_REPLACED) {
     state.manualClose = true;
     setConnection('error', 'Replaced by another controller');
+    showConnectionError('Another controller took this pairing. Press Connect to take it back.');
     toast('Another tab or device connected with this code. This tab stopped streaming.', 'error', 5000);
-    showPairModal('Another controller took this pairing. Connect again to take it back.');
+    showView('connection');
     return;
   }
   if (event.code === WS_CLOSE_BY_HEADSET) {
     state.manualClose = true;
     setConnection('disconnected');
-    toast('The headset closed this connection. Press Pair to connect again.', 'info', 4500);
+    toast('The headset closed this connection. Press Connect to pair again.', 'info', 4500);
     return;
   }
   scheduleReconnect();
 }
 
 function scheduleReconnect() {
-  if (state.manualClose || !state.code) {
+  if (state.manualClose || !state.code || !state.target) {
     setConnection('disconnected');
     return;
   }
@@ -485,18 +787,24 @@ function scheduleReconnect() {
   state.reconnectAttempts += 1;
   const delay = Math.min(6000, 500 * 2 ** Math.min(attempt, 4));
   setConnection('reconnecting');
-  if (attempt === 0) toast('Connection lost. Reconnecting…', 'info');
+  if (attempt === 0) toast(`Connection lost. Reconnecting to ${targetLabel()}…`, 'info');
   clearTimeout(state.reconnectTimer);
   state.reconnectTimer = setTimeout(() => {
-    if (!state.manualClose && state.code) openSocket();
+    if (!state.manualClose && state.code && state.target) openSocket();
   }, delay);
 }
 
 function connect(rawCode) {
   const code = normalizeCode(rawCode);
   if (!isValidCode(code)) {
-    dom.pairError.textContent = 'Enter all 6 letters and digits shown in the headset app.';
+    showConnectionError('Enter all 6 letters and digits shown in the headset app.');
     dom.codeInput.focus();
+    return;
+  }
+  if (!state.target) {
+    setConnection('idle');
+    showView('connection');
+    showConnectionError('Choose a headset first. Press Scan Wi-Fi or enter its address.');
     return;
   }
   clearTimeout(state.reconnectTimer);
@@ -505,20 +813,59 @@ function connect(rawCode) {
   state.manualClose = false;
   state.reconnectAttempts = 0;
   state.everConnected = false;
+  state.lastServerError = '';
   state.framesSent = 0;
   state.framesDropped = 0;
   state.rttMs = null;
-  dom.pairError.textContent = '';
+  showConnectionError('');
   dom.codeInput.value = code;
-  try {
-    const url = new URL(location.href);
-    url.searchParams.set('code', code);
-    history.replaceState(null, '', url);
-  } catch {
-    /* ignore */
+  if (state.embedded || state.standalone) {
+    try {
+      const url = new URL(location.href);
+      url.searchParams.set('code', code);
+      if (state.standalone) url.searchParams.set('standalone', '1');
+      else url.searchParams.delete('standalone');
+      history.replaceState(null, '', url);
+    } catch { /* ignore */ }
   }
-  hidePairModal();
   openSocket();
+}
+
+async function connectHeadset() {
+  showConnectionError('');
+  const code = normalizeCode(dom.codeInput.value);
+  dom.codeInput.value = code;
+  if (!isValidCode(code)) {
+    showConnectionError('Enter all 6 letters and digits shown in the headset app.');
+    dom.codeInput.focus();
+    return;
+  }
+  let target;
+  if (state.embedded) {
+    target = sameOriginTarget('headset');
+  } else if (state.standalone && state.target?.kind === 'relay' && !dom.headsetHost.value.trim()) {
+    target = state.target;
+  } else {
+    const rawHost = dom.headsetHost.value.trim();
+    if (!rawHost) {
+      showConnectionError('Scan Wi-Fi for a headset, or enter its address from the VR app (for example 192.168.1.50).');
+      dom.headsetHost.focus();
+      return;
+    }
+    const parsed = parseHostInput(rawHost);
+    if (!parsed) {
+      showConnectionError('That address is not valid. Use an address like 192.168.1.50 or 192.168.1.50:8765.');
+      dom.headsetHost.focus();
+      return;
+    }
+    target = { ...parsed, kind: 'headset' };
+    writeJson(STORAGE.target, { host: target.host, port: target.port, secure: target.secure, code });
+  }
+  state.target = target;
+  state.standalone = false;
+  applyModeUi();
+  await ensureEngine();
+  connect(code);
 }
 
 function disconnect({ silent = false } = {}) {
@@ -529,7 +876,9 @@ function disconnect({ silent = false } = {}) {
   stopPing();
   closeSocketSilently();
   setConnection('disconnected');
-  if (!silent) toast('Disconnected from the headset.', 'info');
+  if (!silent) {
+    toast(state.target?.kind === 'relay' ? 'Disconnected from the PC relay.' : 'Disconnected from the headset.', 'info');
+  }
 }
 
 function startPing() {
@@ -544,36 +893,76 @@ function stopPing() {
   state.pingTimer = null;
 }
 
-function showPairModal(errorText = '') {
-  dom.pairError.textContent = errorText;
-  dom.pairModal.hidden = false;
-  dom.pairDisconnect.hidden = state.connection !== 'connected';
-  if (!dom.codeInput.value && state.code) dom.codeInput.value = state.code;
-  setTimeout(() => {
-    dom.codeInput.focus();
-    dom.codeInput.select();
-  }, 30);
-}
-
-function hidePairModal() {
-  dom.pairModal.hidden = true;
-}
-
-function updateStreamUi() {
-  const connected = state.connection === 'connected';
-  const live = connected && engine.initialized;
-  dom.streamPill.textContent = live ? 'Streaming · 48 kHz stereo' : connected ? 'Connected · waiting for audio' : 'Stream idle';
-  dom.streamPill.classList.toggle('is-live', live);
-  const rtt = Number.isFinite(state.rttMs) ? ` · ${Math.round(state.rttMs)} ms ping` : '';
-  dom.streamStats.textContent = `${state.framesSent.toLocaleString()} frames · ${state.framesDropped} dropped${rtt}`;
-}
-
 // ---------- Metadata sent to the headset ----------
 function sendStatus() {
   const hasTrack = Boolean(state.currentElement);
   const transport = state.playing ? 'playing' : hasTrack ? 'paused' : 'stopped';
   const track = state.tracks.find((item) => item.id === state.currentTrackId);
-  sendJson({ type: 'status', transport, track: track ? track.name : null, loop: state.loopTrack });
+  const positionMs = Math.max(0, Math.round((state.currentElement?.currentTime || 0) * 1000));
+  const durationMs = Math.max(0, Math.round((state.duration || 0) * 1000));
+  sendJson({
+    type: 'status',
+    transport,
+    track: track ? track.name : null,
+    loop: state.loopTrack,
+    positionMs,
+    durationMs,
+  });
+}
+
+// ---------- Recent sounds ----------
+function renderRecent() {
+  if (!Array.isArray(state.recent) || state.recent.length === 0) {
+    dom.recentList.replaceChildren();
+    dom.emptyRecent.hidden = false;
+    dom.recentClearBtn.hidden = true;
+    return;
+  }
+  dom.emptyRecent.hidden = true;
+  dom.recentClearBtn.hidden = false;
+  const nodes = state.recent.map((item) => {
+    const kindLabel = item.type === 'pad' ? 'Soundboard pad' : 'Music track';
+    const li = el('li');
+    li.append(
+      el('button', {
+        type: 'button',
+        className: 'recent-item',
+        dataset: { recentType: item.type, recentId: item.id },
+        attrs: { 'aria-label': `Play ${item.name} again` },
+      }, [
+        el('span', { className: 'recent-emoji', text: item.emoji || '♪', attrs: { 'aria-hidden': 'true' } }),
+        el('span', { className: 'recent-copy' }, [
+          el('strong', { text: item.name }),
+          el('small', { text: kindLabel }),
+        ]),
+        el('span', { className: 'recent-play', text: 'Play' }),
+      ]),
+    );
+    return li;
+  });
+  dom.recentList.replaceChildren(...nodes);
+}
+
+function addRecent(entry) {
+  state.recent = [entry, ...state.recent.filter((item) => !(item.type === entry.type && item.id === entry.id))].slice(0, 8);
+  writeJson(STORAGE.recent, state.recent);
+  renderRecent();
+}
+
+function loadRecent() {
+  const saved = readJson(STORAGE.recent, []);
+  if (!Array.isArray(saved)) return [];
+  return saved
+    .filter((item) => item && (item.type === 'pad' || item.type === 'track') && typeof item.id === 'string' && typeof item.name === 'string')
+    .slice(0, 8)
+    .map((item) => ({ type: item.type, id: item.id, name: item.name.slice(0, 120), emoji: typeof item.emoji === 'string' ? item.emoji.slice(0, 8) : '♪' }));
+}
+
+function clearRecent() {
+  state.recent = [];
+  writeJson(STORAGE.recent, state.recent);
+  renderRecent();
+  toast('Recently played list cleared.', 'info', 1800);
 }
 
 // ---------- Main player ----------
@@ -696,7 +1085,9 @@ async function playTrack(trackId, { fromPlaylist = null } = {}) {
     await element.play();
     state.playing = true;
     updateTransportUi();
+    updateNowPlaying();
     sendStatus();
+    addRecent({ type: 'track', id: track.id, name: track.name, emoji: track.kind === 'video' ? '🎬' : '🎵' });
     return true;
   } catch (error) {
     state.playing = false;
@@ -734,11 +1125,20 @@ function pauseMain() {
   sendStatus();
 }
 
+function stopAllPads() {
+  for (const stop of [...state.activePads]) {
+    try { stop(); } catch { /* ignore */ }
+  }
+  state.activePads.clear();
+}
+
 function stopMain() {
   const element = state.currentElement;
-  if (!element) return;
-  element.pause();
-  try { element.currentTime = 0; } catch { /* ignore */ }
+  if (element) {
+    element.pause();
+    try { element.currentTime = 0; } catch { /* ignore */ }
+  }
+  stopAllPads();
   state.playing = false;
   state.playlistContext = false;
   updateTransportUi();
@@ -762,7 +1162,7 @@ async function onPlayClick() {
 async function stepPlaylist(delta) {
   const list = state.playlist.filter((id) => state.tracks.some((track) => track.id === id));
   if (list.length === 0) {
-    toast('Add files to your playlist first. Use "+ Playlist" in your library.', 'info');
+    toast('Add files to your playlist or library first.', 'info');
     return;
   }
   const index = list.indexOf(state.currentTrackId);
@@ -828,12 +1228,15 @@ function updateNowPlaying() {
     dom.trackTitle.textContent = 'Nothing playing';
     dom.trackMeta.textContent = 'Choose a file from your library, or tap a soundboard pad.';
   }
-  for (const item of dom.trackList.querySelectorAll('.track-item')) {
-    item.classList.toggle('is-current', item.dataset.id === state.currentTrackId);
+  for (const list of [dom.trackList, dom.videoTrackList]) {
+    for (const item of list.querySelectorAll('.track-item')) {
+      item.classList.toggle('is-current', item.dataset.id === state.currentTrackId);
+    }
   }
   for (const item of dom.playlistList.querySelectorAll('.playlist-item')) {
     item.classList.toggle('is-current', item.dataset.id === state.currentTrackId);
   }
+  updateMiniPlayer();
 }
 
 function updateTransportUi() {
@@ -846,6 +1249,7 @@ function updateTransportUi() {
   dom.seek.disabled = !hasTrack;
   dom.playBtn.setAttribute('aria-pressed', String(state.playing));
   dom.pauseBtn.setAttribute('aria-pressed', String(hasTrack && !state.playing));
+  updateMiniPlayer();
 }
 
 function updateSeekUi() {
@@ -922,21 +1326,48 @@ function renderPads() {
   dom.addPadBtn.hidden = !state.editingPads;
   dom.resetPadsBtn.hidden = !state.editingPads;
   dom.padHint.innerHTML = state.editingPads
-    ? 'Tap a pad to change its label, icon or sound. Use <strong>+ Add pad</strong> for a new one, then tap <strong>Done</strong>.'
-    : 'Tap a pad to play it for everyone. Use <strong>Edit pads</strong> to rename pads or assign your own uploads.';
+    ? 'Tap a pad to change its label, icon, color or sound. Use <strong>+ Add pad</strong> for a new one, then tap <strong>Done</strong>.'
+    : 'Tap a pad to play it on the headset and monitor. Use <strong>Edit pads</strong> to rename pads, pick a color, choose an icon, or assign your own uploads.';
+  renderQuickPads();
+  sendSoundboard();
+}
+
+function renderQuickPads() {
+  const pads = state.pads.slice(0, 8);
+  const nodes = pads.map((pad) => {
+    const missing = !resolvePadSource(pad);
+    const button = el('button', {
+      type: 'button',
+      className: `pad pad--c${Math.abs(Number(pad.color) || 0) % 8}${missing ? ' is-missing' : ''}`,
+      dataset: { padId: pad.id },
+      attrs: { 'aria-label': `Play pad: ${pad.label}`, title: missing ? 'No sound assigned.' : pad.label },
+    });
+    button.append(
+      el('span', { className: 'pad-emoji', text: pad.emoji || '✨', attrs: { 'aria-hidden': 'true' } }),
+      el('span', { className: 'pad-label', text: pad.label }),
+    );
+    return button;
+  });
+  dom.quickPads.replaceChildren(...nodes);
+  dom.quickPadsEmpty.hidden = pads.length > 0;
 }
 
 function flashPad(padId) {
-  const button = dom.soundGrid.querySelector(`[data-pad-id="${CSS.escape(padId)}"]`);
-  if (!button) return;
-  button.classList.add('is-playing');
-  setTimeout(() => button.classList.remove('is-playing'), 330);
+  const selector = `[data-pad-id="${CSS.escape(padId)}"]`;
+  for (const button of [dom.soundGrid.querySelector(selector), dom.quickPads.querySelector(selector)]) {
+    if (!button) continue;
+    button.classList.add('is-playing');
+    setTimeout(() => button.classList.remove('is-playing'), 360);
+  }
 }
 
-async function playPad(padId) {
+async function playPad(padId, { force = false } = {}) {
   const pad = state.pads.find((item) => item.id === padId);
-  if (!pad) return;
-  if (state.editingPads) {
+  if (!pad) {
+    toast('That pad no longer exists. Reload the pad list on the headset.', 'error');
+    return;
+  }
+  if (state.editingPads && !force) {
     openPadDialog(padId);
     return;
   }
@@ -953,21 +1384,25 @@ async function playPad(padId) {
   audio.volume = 1;
   engine.attachElement(audio);
   let cleaned = false;
-  const cleanup = () => {
+  const stop = () => {
     if (cleaned) return;
     cleaned = true;
+    state.activePads.delete(stop);
+    try { audio.pause(); } catch { /* ignore */ }
     engine.detachElement(audio);
   };
-  audio.addEventListener('ended', cleanup, { once: true });
+  state.activePads.add(stop);
+  audio.addEventListener('ended', stop, { once: true });
   audio.addEventListener('error', () => {
-    cleanup();
+    stop();
     toast(`Could not play "${pad.label}". Check that its file is still in your library.`, 'error');
   }, { once: true });
   try {
     await audio.play();
     flashPad(padId);
+    addRecent({ type: 'pad', id: pad.id, name: pad.label, emoji: pad.emoji || '✨' });
   } catch (error) {
-    cleanup();
+    stop();
     const message = error?.name === 'NotAllowedError'
       ? 'The browser blocked sound. Tap the pad again to allow audio.'
       : `Could not play "${pad.label}".`;
@@ -1020,6 +1455,9 @@ function openPadDialog(padId) {
   dom.padError.textContent = '';
   dom.padDeleteBtn.hidden = padId === 'new';
   dom.padDialog.querySelector('h2').textContent = padId === 'new' ? 'New pad' : 'Edit pad';
+  const color = Math.abs(Number(pad.color) || 0) % 8;
+  const colorInput = dom.padDialog.querySelector(`input[name="padColor"][value="${color}"]`);
+  if (colorInput) colorInput.checked = true;
   let selected = '';
   if (pad.source?.builtin) selected = `builtin:${pad.source.builtin}`;
   else if (pad.source?.trackId) selected = `track:${pad.source.trackId}`;
@@ -1037,6 +1475,7 @@ function savePadFromDialog() {
   }
   const emoji = dom.padEmoji.value.trim() || '✨';
   const value = dom.padSource.value;
+  const color = Math.abs(Number(dom.padDialog.querySelector('input[name="padColor"]:checked')?.value) || 0) % 8;
   let source = null;
   if (value.startsWith('builtin:')) source = { builtin: value.slice('builtin:'.length) };
   else if (value.startsWith('track:')) source = { trackId: value.slice('track:'.length) };
@@ -1046,19 +1485,20 @@ function savePadFromDialog() {
   }
 
   if (state.editingPadId === 'new') {
-    state.pads.push({ id: makeId('pad'), label, emoji, color: state.pads.length % 8, source });
+    state.pads.push({ id: makeId('pad'), label, emoji, color, source });
   } else {
     const pad = state.pads.find((item) => item.id === state.editingPadId);
     if (pad) {
       pad.label = label;
       pad.emoji = emoji;
+      pad.color = color;
       pad.source = source;
     }
   }
   writeJson(STORAGE.pads, state.pads);
   dom.padDialog.close();
   renderPads();
-  toast('Pad saved.', 'good', 1800);
+  toast('Pad saved and synced to the headset.', 'good', 1800);
 }
 
 function deletePadFromDialog() {
@@ -1104,8 +1544,8 @@ function loadPads() {
 }
 
 // ---------- Library ----------
-function renderLibrary() {
-  const nodes = state.tracks.map((track) => {
+function trackNodes(list) {
+  return list.map((track) => {
     const current = track.id === state.currentTrackId;
     const li = el('li', { className: `track-item${current ? ' is-current' : ''}`, dataset: { id: track.id } });
     li.append(
@@ -1126,12 +1566,20 @@ function renderLibrary() {
     );
     return li;
   });
-  dom.trackList.replaceChildren(...nodes);
-  dom.emptyLibrary.hidden = state.tracks.length > 0;
-  dom.trackCount.textContent = `${state.tracks.length} file${state.tracks.length === 1 ? '' : 's'}`;
 }
 
-async function addFiles(fileList) {
+function renderLibrary() {
+  const audioTracks = state.tracks.filter((track) => track.kind !== 'video');
+  const videoTracks = state.tracks.filter((track) => track.kind === 'video');
+  dom.trackList.replaceChildren(...trackNodes(audioTracks));
+  dom.videoTrackList.replaceChildren(...trackNodes(videoTracks));
+  dom.emptyLibrary.hidden = audioTracks.length > 0;
+  dom.emptyVideo.hidden = videoTracks.length > 0;
+  dom.trackCount.textContent = `${audioTracks.length} file${audioTracks.length === 1 ? '' : 's'}`;
+  dom.videoCount.textContent = `${videoTracks.length} video${videoTracks.length === 1 ? '' : 's'}`;
+}
+
+async function addFiles(fileList, expectedKind = 'any') {
   const files = Array.from(fileList || []);
   if (files.length === 0) return;
   let added = 0;
@@ -1141,6 +1589,14 @@ async function addFiles(fileList) {
     const kind = fileKind(file.name, file.type);
     if (!kind) {
       rejected.push(`${file.name} (unsupported type)`);
+      continue;
+    }
+    if (expectedKind === 'audio' && kind === 'video') {
+      rejected.push(`${file.name} (use Video Audio for videos)`);
+      continue;
+    }
+    if (expectedKind === 'video' && kind !== 'video') {
+      rejected.push(`${file.name} (not a video)`);
       continue;
     }
     if (file.size > MAX_FILE_BYTES) {
@@ -1197,6 +1653,8 @@ async function deleteTrack(id) {
 
   state.playlist = state.playlist.filter((trackId) => trackId !== id);
   writeJson(STORAGE.playlist, state.playlist);
+  state.recent = state.recent.filter((item) => !(item.type === 'track' && item.id === id));
+  writeJson(STORAGE.recent, state.recent);
 
   let padsChanged = false;
   for (const pad of state.pads) {
@@ -1210,11 +1668,11 @@ async function deleteTrack(id) {
   try { URL.revokeObjectURL(track.url); } catch { /* ignore */ }
   try { await removeTrackFromDb(id); } catch { /* still remove from this session */ }
   state.tracks = state.tracks.filter((item) => item.id !== id);
-  if (state.editingPadId === id) dom.padDialog.close();
 
   renderLibrary();
   renderPlaylist();
   renderPads();
+  renderRecent();
   updateNowPlaying();
   toast(`Removed "${track.name}".`, 'info', 2400);
 }
@@ -1276,28 +1734,151 @@ function clearPlaylist() {
   toast('Playlist cleared.', 'info', 1800);
 }
 
+// ---------- Local-network discovery ----------
+function updateScanUi(message) {
+  if (message !== undefined) dom.scanStatus.textContent = message;
+  dom.scanBtn.disabled = state.scanning;
+  dom.scanBtn.textContent = state.scanning ? 'Scanning…' : 'Scan Wi-Fi';
+}
+
+function renderDeviceList() {
+  const nodes = state.devices.map((device) => {
+    const li = el('li', { className: 'device-item' });
+    const address = `${hostForUrl(device.host)}:${device.port}`;
+    const icon = el('span', { className: 'device-icon', attrs: { 'aria-hidden': 'true' } });
+    icon.innerHTML = '<svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="11" rx="4"/><path d="M8 11.5h2.5M13.5 11.5H16"/></svg>';
+    li.append(
+      icon,
+      el('div', { className: 'device-copy' }, [
+        el('strong', { text: device.name || 'VR headset' }),
+        el('small', { text: address }),
+      ]),
+      el('button', {
+        type: 'button',
+        className: 'chip-btn chip-btn--play device-use',
+        text: 'Use',
+        dataset: { useHost: device.host, usePort: String(device.port) },
+        attrs: { 'aria-label': `Use ${device.name || 'VR headset'} at ${address}` },
+      }),
+    );
+    return li;
+  });
+  dom.deviceList.replaceChildren(...nodes);
+}
+
+async function scanNetwork() {
+  if (state.scanning || state.embedded) return;
+  state.scanning = true;
+  state.devices = [];
+  renderDeviceList();
+  updateScanUi('Searching your Wi-Fi for VR Mic Player…');
+  try {
+    const response = await fetch('/api/discover?timeout=2000', { cache: 'no-store' });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+    state.devices = Array.isArray(data.devices) ? data.devices.filter((item) => item && typeof item.host === 'string' && Number.isInteger(Number(item.port))) : [];
+    renderDeviceList();
+    if (state.devices.length > 0) {
+      updateScanUi(`Found ${state.devices.length} headset${state.devices.length === 1 ? '' : 's'}. Select Use, then type the pairing code from the headset screen.`);
+    } else {
+      updateScanUi('No headset answered. Check the same Wi-Fi and that the VR app is open. You can also enter the headset address by hand.');
+    }
+  } catch {
+    state.devices = [];
+    renderDeviceList();
+    updateScanUi('Network scan is not available on this page. Enter the headset address by hand.');
+  } finally {
+    state.scanning = false;
+    updateScanUi();
+  }
+}
+
 // ---------- Events ----------
-function bindEvents() {
-  // Pairing
-  dom.pairBtn.addEventListener('click', () => showPairModal(''));
-  dom.pairCancel.addEventListener('click', hidePairModal);
-  dom.pairDisconnect.addEventListener('click', () => {
-    disconnect();
-    hidePairModal();
+function bindUploadZone(zone, input, kind) {
+  zone.addEventListener('click', () => input.click());
+  zone.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      input.click();
+    }
   });
-  dom.pairForm.addEventListener('submit', (event) => {
+  input.addEventListener('change', async () => {
+    await addFiles(input.files, kind);
+    input.value = '';
+  });
+  const stop = (event) => {
     event.preventDefault();
-    connect(dom.codeInput.value);
+    event.stopPropagation();
+  };
+  for (const type of ['dragenter', 'dragover']) {
+    zone.addEventListener(type, (event) => {
+      stop(event);
+      zone.classList.add('is-drag');
+    });
+  }
+  zone.addEventListener('dragleave', (event) => {
+    if (event.target === zone) zone.classList.remove('is-drag');
   });
+  zone.addEventListener('drop', async (event) => {
+    stop(event);
+    zone.classList.remove('is-drag');
+    await addFiles(event.dataTransfer?.files, kind);
+  });
+}
+
+function bindEvents() {
+  // Navigation
+  for (const button of dom.navItems) {
+    button.addEventListener('click', () => showView(button.dataset.view));
+  }
+  dom.pairBtn.addEventListener('click', () => showView('connection'));
+  dom.dashConnectBtn.addEventListener('click', () => showView('connection'));
+  dom.quickOpenBtn.addEventListener('click', () => showView('soundboard'));
+  dom.miniOpenBtn.addEventListener('click', () => showView('dashboard'));
+  dom.miniToggleBtn.addEventListener('click', async () => {
+    if (state.playing) pauseMain();
+    else if (state.currentElement) await playMain();
+    else await onPlayClick();
+  });
+  dom.miniStopBtn.addEventListener('click', stopMain);
+
+  // Connection settings
+  dom.pairSubmit.addEventListener('click', connectHeadset);
+  dom.pairDisconnect.addEventListener('click', () => disconnect());
+  dom.disconnectBtn.addEventListener('click', () => disconnect());
   dom.codeInput.addEventListener('input', () => {
     const clean = normalizeCode(dom.codeInput.value);
     if (dom.codeInput.value !== clean) dom.codeInput.value = clean;
-    dom.pairError.textContent = '';
+    showConnectionError('');
   });
-  dom.pairModal.addEventListener('click', (event) => {
-    if (event.target === dom.pairModal) hidePairModal();
+  dom.codeInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      connectHeadset();
+    }
   });
-  dom.disconnectBtn.addEventListener('click', () => disconnect());
+  dom.headsetHost.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      connectHeadset();
+    }
+  });
+  dom.headsetHost.addEventListener('input', () => showConnectionError(''));
+  dom.scanBtn.addEventListener('click', scanNetwork);
+  dom.deviceList.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-use-host]');
+    if (!button) return;
+    const host = button.dataset.useHost;
+    const port = button.dataset.usePort;
+    dom.headsetHost.value = `${host.includes(':') ? `[${host}]` : host}:${port}`;
+    showConnectionError('');
+    if (isValidCode(dom.codeInput.value)) {
+      connectHeadset();
+    } else {
+      toast('Now type the 6-character code from the headset screen.', 'info', 2600);
+      dom.codeInput.focus();
+    }
+  });
 
   // Player
   dom.playBtn.addEventListener('click', onPlayClick);
@@ -1307,6 +1888,7 @@ function bindEvents() {
   dom.nextBtn.addEventListener('click', () => stepPlaylist(1));
   dom.loopBtn.addEventListener('click', toggleLoop);
   dom.seek.addEventListener('input', seekToSlider);
+  dom.seek.addEventListener('change', sendStatus);
 
   // Volume and monitor
   dom.volume.addEventListener('input', () => {
@@ -1358,6 +1940,10 @@ function bindEvents() {
     const button = event.target.closest('[data-pad-id]');
     if (button) playPad(button.dataset.padId);
   });
+  dom.quickPads.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-pad-id]');
+    if (button) playPad(button.dataset.padId, { force: true });
+  });
   dom.padForm.addEventListener('submit', (event) => {
     event.preventDefault();
     savePadFromDialog();
@@ -1368,47 +1954,35 @@ function bindEvents() {
     state.editingPadId = null;
   });
 
-  // Library upload
-  dom.dropzone.addEventListener('click', () => dom.fileInput.click());
-  dom.dropzone.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      dom.fileInput.click();
+  // Recent
+  dom.recentClearBtn.addEventListener('click', clearRecent);
+  dom.recentList.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-recent-id]');
+    if (!button) return;
+    const { recentType, recentId } = button.dataset;
+    if (recentType === 'pad') {
+      playPad(recentId, { force: true });
+    } else if (recentType === 'track') {
+      playTrack(recentId, { fromPlaylist: state.playlist.includes(recentId) });
     }
   });
-  dom.fileInput.addEventListener('change', async () => {
-    await addFiles(dom.fileInput.files);
-    dom.fileInput.value = '';
-  });
-  const stop = (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-  };
-  for (const type of ['dragenter', 'dragover']) {
-    dom.dropzone.addEventListener(type, (event) => {
-      stop(event);
-      dom.dropzone.classList.add('is-drag');
-    });
-    window.addEventListener(type, stop);
-  }
-  dom.dropzone.addEventListener('dragleave', (event) => {
-    if (event.target === dom.dropzone) dom.dropzone.classList.remove('is-drag');
-  });
-  dom.dropzone.addEventListener('drop', async (event) => {
-    stop(event);
-    dom.dropzone.classList.remove('is-drag');
-    await addFiles(event.dataTransfer?.files);
-  });
-  window.addEventListener('drop', stop);
 
-  dom.trackList.addEventListener('click', (event) => {
+  // Library + video upload
+  bindUploadZone(dom.dropzone, dom.fileInput, 'audio');
+  bindUploadZone(dom.videoDropzone, dom.videoFileInput, 'video');
+  window.addEventListener('dragover', (event) => event.preventDefault());
+  window.addEventListener('drop', (event) => event.preventDefault());
+
+  const onTrackListClick = (event) => {
     const button = event.target.closest('button[data-action]');
     if (!button) return;
     const { action, id } = button.dataset;
     if (action === 'play') playTrack(id, { fromPlaylist: state.playlist.includes(id) });
     else if (action === 'queue') addToPlaylist(id);
     else if (action === 'delete') deleteTrack(id);
-  });
+  };
+  dom.trackList.addEventListener('click', onTrackListClick);
+  dom.videoTrackList.addEventListener('click', onTrackListClick);
 
   // Playlist
   dom.playlistList.addEventListener('click', (event) => {
@@ -1421,13 +1995,15 @@ function bindEvents() {
   dom.clearPlaylistBtn.addEventListener('click', clearPlaylist);
 
   // Routing info
-  dom.routingInfoBtn.addEventListener('click', () => {
-    dom.routingModal.hidden = false;
-    setTimeout(() => dom.routingCloseBtn.focus(), 20);
-  });
+  for (const button of dom.routingInfoBtns) {
+    button.addEventListener('click', () => {
+      dom.routingModal.hidden = false;
+      setTimeout(() => dom.routingCloseBtn.focus(), 20);
+    });
+  }
   const closeRouting = () => {
     dom.routingModal.hidden = true;
-    dom.routingInfoBtn.focus();
+    dom.routingInfoBtns[0]?.focus();
   };
   dom.routingCloseBtn.addEventListener('click', closeRouting);
   dom.routingModal.addEventListener('click', (event) => {
@@ -1439,13 +2015,13 @@ function bindEvents() {
 
   // Connection recovery
   window.addEventListener('online', () => {
-    if (!state.manualClose && state.code && (!state.ws || state.ws.readyState > WebSocket.OPEN)) {
+    if (!state.manualClose && state.code && state.target && (!state.ws || state.ws.readyState > WebSocket.OPEN)) {
       state.reconnectAttempts = 0;
       openSocket();
     }
   });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && !state.manualClose && state.code && (!state.ws || state.ws.readyState > WebSocket.OPEN)) {
+    if (document.visibilityState === 'visible' && !state.manualClose && state.code && state.target && (!state.ws || state.ws.readyState > WebSocket.OPEN)) {
       openSocket();
     }
   });
@@ -1478,6 +2054,19 @@ async function loadLibraryFromDb() {
   }
 }
 
+async function detectMode() {
+  let health = null;
+  try {
+    const response = await fetch('/api/health', { cache: 'no-store' });
+    if (response.ok) health = await response.json();
+  } catch {
+    /* fall back to host name below */
+  }
+  if (health && typeof health.embedded === 'boolean') return health.embedded;
+  const host = location.hostname.replace(/^\[|\]$/g, '');
+  return !(host === 'localhost' || host === '127.0.0.1' || host === '::1');
+}
+
 async function init() {
   loadSettings();
   bindEvents();
@@ -1489,29 +2078,71 @@ async function init() {
     ? [...new Set(savedPlaylist.filter((id) => typeof id === 'string' && ids.has(id)))]
     : [];
   state.pads = loadPads();
-
-  if (new URLSearchParams(location.search).get('code')) {
-    dom.codeInput.value = normalizeCode(new URLSearchParams(location.search).get('code'));
-  }
+  state.recent = loadRecent();
 
   applyVolumeAndSend(false);
   renderLibrary();
   renderPlaylist();
   renderPads();
+  renderRecent();
   updateNowPlaying();
   updateTransportUi();
   updateSeekUi();
   updateMonitorUi();
+
+  const params = new URLSearchParams(location.search);
+  const urlCode = normalizeCode(params.get('code') || '');
+  const embedded = await detectMode();
+  state.embedded = embedded;
+
+  if (embedded) {
+    state.target = sameOriginTarget('headset');
+  } else {
+    state.code = urlCode;
+  }
+
+  const hash = location.hash.replace('#', '');
+  const preferredView = VIEWS.includes(hash) ? hash : null;
+  const standaloneStart = !embedded && params.get('standalone') === '1' && isValidCode(urlCode);
+
+  applyModeUi();
   setConnection('idle');
   setInterval(updateStreamUi, 500);
+  setInterval(() => {
+    if (state.connection === 'connected' && state.currentElement) sendStatus();
+  }, 1000);
 
-  const urlCode = new URLSearchParams(location.search).get('code');
-  if (urlCode) {
-    connect(urlCode);
-  } else {
-    setConnection('idle');
-    showPairModal('');
+  if (embedded) {
+    if (isValidCode(urlCode)) {
+      dom.codeInput.value = urlCode;
+      showView(preferredView || 'dashboard', { animate: false });
+      connect(urlCode);
+    } else {
+      showView('connection', { animate: false });
+    }
+    return;
   }
+
+  if (standaloneStart) {
+    state.target = sameOriginTarget('relay');
+    state.standalone = true;
+    dom.codeInput.value = urlCode;
+    applyModeUi();
+    showView(preferredView || 'dashboard', { animate: false });
+    connect(urlCode);
+    return;
+  }
+
+  const savedTarget = readJson(STORAGE.target, null);
+  if (savedTarget && typeof savedTarget.host === 'string' && savedTarget.host) {
+    const port = Number(savedTarget.port) || 8765;
+    dom.headsetHost.value = `${savedTarget.host.includes(':') ? `[${savedTarget.host}]` : savedTarget.host}:${port}`;
+    dom.codeInput.value = isValidCode(urlCode) ? urlCode : normalizeCode(savedTarget.code || '');
+  } else if (urlCode) {
+    dom.codeInput.value = urlCode;
+  }
+  showView('connection', { animate: false });
+  scanNetwork();
 }
 
 // Read-only diagnostics for automated tests and bug reports.
@@ -1521,8 +2152,14 @@ window.__vrmic = {
       connection: state.connection,
       code: state.code,
       vr: state.vrName,
+      embedded: state.embedded,
+      standalone: state.standalone,
+      view: state.view,
+      target: state.target ? { host: state.target.host, port: state.target.port, kind: state.target.kind } : null,
+      devices: state.devices.length,
       tracks: state.tracks.length,
       pads: state.pads.length,
+      recent: state.recent.length,
       playlist: [...state.playlist],
       currentTrackId: state.currentTrackId,
       playing: state.playing,

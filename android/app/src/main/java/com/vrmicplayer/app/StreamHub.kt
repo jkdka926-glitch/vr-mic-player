@@ -21,6 +21,10 @@ data class UiState(
     val active: Boolean = false,
     val transport: String = "stopped",
     val track: String? = null,
+    val loop: Boolean = false,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val pads: List<VrPad> = emptyList(),
     val error: String? = null,
 ) {
     val shareUrl: String
@@ -73,6 +77,9 @@ object StreamHub {
                 active = false,
                 transport = "stopped",
                 track = null,
+                loop = false,
+                positionMs = 0L,
+                durationMs = 0L,
             )
         }
     }

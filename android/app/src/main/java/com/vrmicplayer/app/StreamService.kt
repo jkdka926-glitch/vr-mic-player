@@ -20,11 +20,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.Inet4Address
 import java.net.NetworkInterface
@@ -45,6 +48,7 @@ class StreamService : Service() {
     private val currentCode = AtomicReference(Pairing.newCode())
     private var currentPort = StreamHub.DEFAULT_PORT
     private var deviceName = "VR headset"
+    private var discovery: DiscoveryResponder? = null
     private var lastNotificationText = ""
     private lateinit var prefs: SharedPreferences
 
@@ -71,6 +75,7 @@ class StreamService : Service() {
                 framesReceived = 0,
                 framesDropped = 0,
                 active = false,
+                pads = PadCodec.decodePads(prefs.getString(KEY_PADS, null)),
                 error = null,
             )
         }
@@ -94,6 +99,19 @@ class StreamService : Service() {
 
         serviceScope.launch { restartRelay(currentPort) }
 
+        // Wi-Fi addresses can change while the service runs. Refresh the pairing link.
+        serviceScope.launch {
+            while (isActive) {
+                delay(5_000)
+                if (!relayBusy && relay != null) {
+                    val refreshed = withContext(Dispatchers.IO) { findLocalIpv4() }
+                    if (refreshed.isNotEmpty() && refreshed != StreamHub.state.value.ip) {
+                        StreamHub.update { it.copy(ip = refreshed) }
+                    }
+                }
+            }
+        }
+
         serviceScope.launch {
             StreamHub.state.collectLatest { state ->
                 val text = when {
@@ -113,6 +131,17 @@ class StreamService : Service() {
             ACTION_STOP -> serviceScope.launch { stopRelay() }
             ACTION_START -> serviceScope.launch {
                 if (!relayBusy && relay == null) restartRelay(currentPort)
+            }
+            ACTION_DISCONNECT -> relay?.disconnectController()
+            ACTION_COMMAND -> {
+                val action = intent.getStringExtra(EXTRA_ACTION)
+                if (!action.isNullOrBlank()) {
+                    relay?.sendCommand(
+                        action = action,
+                        padId = intent.getStringExtra(EXTRA_PAD_ID),
+                        loop = if (intent.hasExtra(EXTRA_LOOP)) intent.getBooleanExtra(EXTRA_LOOP, false) else null,
+                    )
+                }
             }
             ACTION_NEW_CODE -> {
                 val newCode = Pairing.newCode()
@@ -142,6 +171,7 @@ class StreamService : Service() {
             relayBusy = true
             val previous = relay
             relay = null
+            stopDiscovery()
             try {
                 runCatching { previous?.stop() }
                 StreamHub.connectionRemoved()
@@ -160,11 +190,21 @@ class StreamService : Service() {
                     StreamHub.update { it.copy(serverStarting = false, error = "Audio player is not ready.") }
                     return@withLock
                 }
-                val newRelay = RelayServer(applicationContext, pcmPlayer, port, currentCode.get(), deviceName)
+                val newRelay = RelayServer(
+                    context = applicationContext,
+                    player = pcmPlayer,
+                    port = port,
+                    initialCode = currentCode.get(),
+                    deviceName = deviceName,
+                    onPadsChanged = { pads ->
+                        prefs.edit().putString(KEY_PADS, PadCodec.encodePads(pads)).apply()
+                    },
+                )
                 try {
                     newRelay.start()
                     relay = newRelay
-                    val ip = findLocalIpv4()
+                    startDiscovery()
+                    val ip = withContext(Dispatchers.IO) { findLocalIpv4() }
                     StreamHub.update {
                         it.copy(
                             serverStarting = false,
@@ -202,6 +242,7 @@ class StreamService : Service() {
             relayBusy = true
             val previous = relay
             relay = null
+            stopDiscovery()
             try {
                 runCatching { previous?.stop() }
                 StreamHub.connectionRemoved()
@@ -222,9 +263,22 @@ class StreamService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    private fun startDiscovery() {
+        stopDiscovery()
+        val responder = DiscoveryResponder({ deviceName }, { currentPort })
+        responder.start(applicationContext)
+        discovery = responder
+    }
+
+    private fun stopDiscovery() {
+        runCatching { discovery?.stop() }
+        discovery = null
+    }
+
     override fun onDestroy() {
         StreamHub.volumeListener = null
         StreamHub.muteListener = null
+        stopDiscovery()
         val currentRelay = relay
         relay = null
         runBlocking {
@@ -358,13 +412,19 @@ class StreamService : Service() {
         const val ACTION_STOP = "com.vrmicplayer.app.action.STOP"
         const val ACTION_NEW_CODE = "com.vrmicplayer.app.action.NEW_CODE"
         const val ACTION_SET_PORT = "com.vrmicplayer.app.action.SET_PORT"
+        const val ACTION_DISCONNECT = "com.vrmicplayer.app.action.DISCONNECT"
+        const val ACTION_COMMAND = "com.vrmicplayer.app.action.COMMAND"
         const val EXTRA_PORT = "port"
+        const val EXTRA_ACTION = "actionName"
+        const val EXTRA_PAD_ID = "padId"
+        const val EXTRA_LOOP = "loopValue"
         private const val CHANNEL_ID = "vrmic_stream"
         private const val NOTIFICATION_ID = 1001
         private const val PREFS_NAME = "vrmic"
         private const val KEY_PORT = "port"
         private const val KEY_VOLUME = "volume"
         private const val KEY_MUTED = "muted"
+        private const val KEY_PADS = "pads"
 
         fun start(context: Context) {
             val intent = Intent(context, StreamService::class.java).setAction(ACTION_START)
@@ -385,6 +445,20 @@ class StreamService : Service() {
             val intent = Intent(context, StreamService::class.java)
                 .setAction(ACTION_SET_PORT)
                 .putExtra(EXTRA_PORT, port)
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun disconnectController(context: Context) {
+            val intent = Intent(context, StreamService::class.java).setAction(ACTION_DISCONNECT)
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun sendCommand(context: Context, action: String, padId: String? = null, loop: Boolean? = null) {
+            val intent = Intent(context, StreamService::class.java)
+                .setAction(ACTION_COMMAND)
+                .putExtra(EXTRA_ACTION, action)
+            if (padId != null) intent.putExtra(EXTRA_PAD_ID, padId)
+            if (loop != null) intent.putExtra(EXTRA_LOOP, loop)
             ContextCompat.startForegroundService(context, intent)
         }
     }

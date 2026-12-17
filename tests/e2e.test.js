@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { startRelay } from '../server/server.js';
 import { generateFixtures } from '../scripts/generate-fixtures.js';
-import { formatBytes, PCM_FORMAT, readPcmSequence } from '../web/js/protocol.js';
+import { PCM_FORMAT, readPcmSequence } from '../web/js/protocol.js';
 
 const CODE = 'E2E234';
 const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
@@ -62,6 +62,7 @@ async function main() {
   const relay = startRelay({ port: 0, host: '127.0.0.1', code: CODE, quiet: true, vrName: 'Test Quest 3' });
   await relay.ready;
   const base = `http://127.0.0.1:${relay.port}`;
+  const standaloneUrl = `${base}/?standalone=1&code=${CODE}`;
 
   const packets = [];
   relay.relay.on('pcm', (data) => {
@@ -97,16 +98,27 @@ async function main() {
     const snapshot = () => page.evaluate(() => window.__vrmic.snapshot());
     const signalAfter = (index, minPeak = 1500) => packets.slice(index).find((packet) => packet.peak >= minPeak);
     const silenceAfter = (index) => packets.slice(index).length > 2 && packets.slice(index).every((packet) => packet.peak <= 80);
+    const go = async (view) => {
+      await page.locator(`.nav-item[data-view="${view}"]`).click();
+      await page.locator(`.view[data-view="${view}"]`).waitFor({ state: 'visible' });
+    };
 
-    // ---------- Pairing ----------
-    await page.goto(`${base}/?code=${CODE}`, { waitUntil: 'domcontentloaded' });
+    // ---------- Connection and shell ----------
+    await page.goto(standaloneUrl, { waitUntil: 'domcontentloaded' });
     await waitUntil(async () => (await snapshot()).connection === 'connected', { label: 'controller connect' });
     let snap = await snapshot();
-    check('browser connects with the code in the URL', snap.connection === 'connected');
-    check('pairing modal closes after connect', await page.locator('#pairModal').isHidden());
+    check('browser connects in PC monitor mode using the URL code', snap.connection === 'connected' && snap.standalone === true);
     check('headset name is shown in the header', (await page.locator('#connText').textContent()).includes('Test Quest 3'));
+    check('sidebar shows all six sections', (await page.locator('.nav-item[data-view]').count()) === 6);
+    check('dashboard is the first view', (await page.locator('#viewDashboard').isVisible()) && (await page.locator('#pageTitle').textContent()) === 'Dashboard');
+    check('dashboard shows the headset link and quick pads', (await page.locator('#quickPads .pad').count()) === 8 && (await page.locator('#dashTitle').textContent()).includes('Test Quest 3'));
+    check('monitor-only mode says it is not a VR headset', (await page.locator('#dashSub').textContent()).includes('not a VR headset'));
     check('default soundboard has 8 pads', (await page.locator('#soundGrid .pad').count()) === 8);
     check('desktop layout has no horizontal overflow', await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+
+    await go('soundboard');
+    check('navigation switches to the soundboard view', (await page.locator('#pageTitle').textContent()) === 'Soundboard');
+    await go('dashboard');
 
     // ---------- Upload formats ----------
     const support = await page.evaluate(() => {
@@ -122,12 +134,12 @@ async function main() {
       };
     });
     const plan = [
-      { key: 'wav', label: 'WAV', file: files.wav, name: 'test-tone.wav' },
-      { key: 'mp3', label: 'MP3', file: files.mp3, name: 'test-tone.mp3' },
-      { key: 'ogg', label: 'OGG', file: files.ogg, name: 'test-tone.ogg' },
-      { key: 'm4a', label: 'M4A', file: files.m4a, name: 'test-tone.m4a' },
-      { key: 'webm', label: 'WebM video audio', file: files.webm, name: 'test-video.webm' },
-      { key: 'mp4', label: 'MP4 video audio', file: files.mp4, name: 'test-video.mp4' },
+      { key: 'wav', kind: 'audio', label: 'WAV', file: files.wav, name: 'test-tone.wav' },
+      { key: 'mp3', kind: 'audio', label: 'MP3', file: files.mp3, name: 'test-tone.mp3' },
+      { key: 'ogg', kind: 'audio', label: 'OGG', file: files.ogg, name: 'test-tone.ogg' },
+      { key: 'm4a', kind: 'audio', label: 'M4A', file: files.m4a, name: 'test-tone.m4a' },
+      { key: 'webm', kind: 'video', label: 'WebM video audio', file: files.webm, name: 'test-video.webm' },
+      { key: 'mp4', kind: 'video', label: 'MP4 video audio', file: files.mp4, name: 'test-video.mp4' },
     ].filter((entry) => {
       if (support[entry.key]) return true;
       summary.skippedCodecs.push(`${entry.label}: browser reports no codec support`);
@@ -135,12 +147,15 @@ async function main() {
       return false;
     });
 
-    const uploadFiles = plan.map((entry) => entry.file);
-    await page.locator('#fileInput').setInputFiles(uploadFiles);
-    await waitUntil(async () => (await snapshot()).tracks === uploadFiles.length, { label: 'uploads stored' });
+    const audioPlan = plan.filter((entry) => entry.kind === 'audio');
+    const videoPlan = plan.filter((entry) => entry.kind === 'video');
+    await page.locator('#fileInput').setInputFiles(audioPlan.map((entry) => entry.file));
+    await page.locator('#videoFileInput').setInputFiles(videoPlan.map((entry) => entry.file));
+    await waitUntil(async () => (await snapshot()).tracks === plan.length, { label: 'uploads stored' });
     snap = await snapshot();
-    check('uploaded files appear in the library', snap.tracks === uploadFiles.length, `${snap.tracks} files`);
-    const trackRows = await page.$$eval('#trackList .track-item', (items) => items.map((item) => ({
+    check('uploaded audio and video files are stored', snap.tracks === plan.length, `${snap.tracks} files`);
+
+    const trackRows = await page.$$eval('#trackList .track-item, #videoTrackList .track-item', (items) => items.map((item) => ({
       id: item.dataset.id,
       name: item.querySelector('.track-name').textContent,
     })));
@@ -150,17 +165,32 @@ async function main() {
       return row.id;
     };
 
+    await go('library');
+    check('music library lists only audio uploads', (await page.locator('#trackList .track-item').count()) === audioPlan.length);
+    await go('video');
+    check('video audio view lists only video uploads', (await page.locator('#videoTrackList .track-item').count()) === videoPlan.length);
+    await go('dashboard');
+
     // ---------- Playback, audio content and format coverage ----------
     for (const entry of plan) {
       const id = idFor(entry.name);
+      const viewName = entry.kind === 'video' ? 'video' : 'library';
+      const listSelector = entry.kind === 'video' ? '#videoTrackList' : '#trackList';
+      await go('dashboard');
       await page.locator('#stopBtn').click();
       await sleep(180);
       const cursor = packets.length;
-      await page.locator(`#trackList .track-item[data-id="${id}"] [data-action="play"]`).click();
+      await go(viewName);
+      await page.locator(`${listSelector} .track-item[data-id="${id}"] [data-action="play"]`).click();
       await waitUntil(async () => {
         const current = await snapshot();
         return current.playing && current.currentTrackId === id;
       }, { label: `${entry.label} starts playing` });
+      if (entry.key === 'wav') {
+        await waitUntil(async () => page.locator('#miniPlayer').isVisible(), { label: 'mini player visible' });
+        check('mini player shows the current track on non-dashboard views', (await page.locator('#miniTrack').textContent()) === entry.name);
+      }
+      await go('dashboard');
       await waitUntil(() => Boolean(signalAfter(cursor, 6000)), { label: `${entry.label} PCM signal` });
       const audible = signalAfter(cursor, 6000);
       await waitUntil(async () => Number(await page.locator('#seek').inputValue()) > 15, { label: `${entry.label} playback progress` });
@@ -185,10 +215,13 @@ async function main() {
     // ---------- Playlist, auto-advance and loop ----------
     const wavId = idFor('test-tone.wav');
     const mp3Id = idFor('test-tone.mp3');
+    await go('library');
     await page.locator(`#trackList .track-item[data-id="${wavId}"] [data-action="queue"]`).click();
     await page.locator(`#trackList .track-item[data-id="${mp3Id}"] [data-action="queue"]`).click();
     check('files can be added to the playlist', (await snapshot()).playlist.length === 2 && (await page.locator('#playlistList .playlist-item').count()) === 2);
 
+    await go('playlists');
+    check('playlists view is shown', (await page.locator('#viewPlaylists').isVisible()) && (await page.locator('#pageTitle').textContent()) === 'Playlists');
     await page.locator(`#playlistList .playlist-item[data-id="${wavId}"] [data-action="play"]`).click();
     await waitUntil(async () => {
       const current = await snapshot();
@@ -196,20 +229,26 @@ async function main() {
     }, { label: 'playlist auto-advance', timeout: 7000 });
     check('playlist moves to the next file at the end', true);
 
+    await go('dashboard');
     await page.locator('#stopBtn').click();
     await page.locator('#loopBtn').click();
     check('loop button toggles on', (await snapshot()).loopTrack === true && (await page.locator('#loopBtn').getAttribute('aria-pressed')) === 'true');
+    await go('playlists');
     await page.locator(`#playlistList .playlist-item[data-id="${wavId}"] [data-action="play"]`).click();
     await waitUntil(async () => (await snapshot()).playing, { label: 'loop playback starts' });
     await sleep(3100);
     snap = await snapshot();
     check('loop repeats a 1.35 s track after more than 2x its length', snap.playing && snap.currentTrackId === wavId && snap.loopTrack);
+    await go('dashboard');
     await page.locator('#loopBtn').click();
     await page.locator('#stopBtn').click();
     await sleep(150);
 
     await page.locator('#nextBtn').click();
-    await waitUntil(async () => (await snapshot()).currentTrackId === mp3Id, { label: 'next track button' });
+    await waitUntil(async () => {
+      const current = await snapshot();
+      return current.currentTrackId === mp3Id && current.playing === true;
+    }, { label: 'next track button' });
     check('next button plays the following playlist item', (await snapshot()).playing === true);
     await page.locator('#stopBtn').click();
     await sleep(120);
@@ -229,6 +268,7 @@ async function main() {
     await waitUntil(async () => (await snapshot()).muted === false, { label: 'unmute' });
     check('mute toggles back off', true);
 
+    await go('connection');
     await page.locator('#monitorToggle').check({ force: true });
     await waitUntil(async () => (await snapshot()).monitor === true, { label: 'monitor enabled' });
     const sinkInfo = await page.evaluate(() => {
@@ -246,8 +286,10 @@ async function main() {
     }
     await page.locator('#monitorToggle').uncheck({ force: true });
     await waitUntil(async () => (await snapshot()).monitor === false, { label: 'monitor disabled' });
+    await go('dashboard');
 
     // ---------- Soundboard and pad customization ----------
+    await go('soundboard');
     await sleep(300);
     let cursor = packets.length;
     await page.locator('#soundGrid .pad[data-pad-id="builtin-ding"]').click();
@@ -266,11 +308,14 @@ async function main() {
     await page.locator('#addPadBtn').click();
     await waitUntil(async () => page.locator('#padDialog').evaluate((dialog) => dialog.open), { label: 'new pad dialog' });
     await page.locator('#padLabel').fill('My Meme');
+    await page.locator('#padEmoji').fill('😂');
+    await page.locator('#padColorRow input[value="5"]').check({ force: true });
     await page.locator('#padSource').selectOption({ label: 'test-tone.ogg' });
     await page.locator('#padSaveBtn').click();
     await page.locator('#editPadsBtn').click();
     snap = await snapshot();
-    check('a custom pad can be assigned to an uploaded file', snap.pads === 9 && snap.editingPads === false);
+    const customPadClass = await page.locator('#soundGrid .pad', { hasText: 'My Meme' }).getAttribute('class');
+    check('a custom pad can be assigned a file, icon and color', snap.pads === 9 && snap.editingPads === false && customPadClass.includes('pad--c5'));
 
     await sleep(1500);
     cursor = packets.length;
@@ -278,6 +323,15 @@ async function main() {
     await waitUntil(() => Boolean(signalAfter(cursor)), { label: 'custom pad audio' });
     check('custom soundboard pad plays the uploaded OGG file', signalAfter(cursor).peak > 300);
     await sleep(1600);
+
+    // ---------- Dashboard quick pads and recently played ----------
+    await go('dashboard');
+    check('recently played list records played sounds', (await page.locator('#recentList .recent-item').count()) > 0 && (await page.locator('#emptyRecent').isHidden()));
+    const quickCursor = packets.length;
+    await page.locator('#quickPads .pad[data-pad-id="builtin-ding"]').click();
+    await waitUntil(() => Boolean(signalAfter(quickCursor)), { label: 'quick pad audio' });
+    check('dashboard quick pad plays audio', signalAfter(quickCursor).peak > 300);
+    await sleep(800);
 
     // ---------- Reconnect after a dropped connection ----------
     cursor = packets.length;
@@ -287,24 +341,29 @@ async function main() {
     check('controller reconnects automatically after a dropped socket', (await snapshot()).connection === 'connected');
     check('header shows connected again', (await page.locator('#connText').textContent()).includes('Test Quest 3'));
 
+    await go('library');
     cursor = packets.length;
     await page.locator(`#trackList .track-item[data-id="${wavId}"] [data-action="play"]`).click();
     await waitUntil(() => Boolean(signalAfter(cursor)), { label: 'audio after reconnect' });
     check('audio streaming resumes after reconnect', signalAfter(cursor).peak > 300);
+    await go('dashboard');
     await page.locator('#stopBtn').click();
     await sleep(200);
 
     // ---------- Reload: uploads, pads and playlist persist ----------
+    await go('dashboard');
     await page.reload({ waitUntil: 'domcontentloaded' });
     await waitUntil(async () => (await snapshot()).connection === 'connected', { label: 'connect after reload' });
     snap = await snapshot();
-    check('uploads survive a page reload', snap.tracks === uploadFiles.length, `${snap.tracks} tracks`);
+    check('uploads survive a page reload', snap.tracks === plan.length, `${snap.tracks} tracks`);
     check('playlist survives a page reload', snap.playlist.length === 2);
     check('custom pad names survive a page reload', snap.pads === 9 && (await page.locator('#soundGrid .pad', { hasText: 'Test Pad' }).count()) === 1 && (await page.locator('#soundGrid .pad', { hasText: 'My Meme' }).count()) === 1);
+    await go('library');
     cursor = packets.length;
     await page.locator(`#trackList .track-item[data-id="${mp3Id}"] [data-action="play"]`).click();
     await waitUntil(() => Boolean(signalAfter(cursor)), { label: 'restored MP3 plays' });
     check('a restored upload plays after reload', signalAfter(cursor).peak > 300);
+    await go('dashboard');
     await page.locator('#stopBtn').click();
     await sleep(150);
 
@@ -321,14 +380,16 @@ async function main() {
       if (message.type() === 'error') consoleErrors.push(`mobile: ${message.text()}`);
     });
     mobile.on('dialog', (dialog) => dialog.accept());
-    await mobile.goto(`${base}/?code=${CODE}`, { waitUntil: 'domcontentloaded' });
+    await mobile.goto(standaloneUrl, { waitUntil: 'domcontentloaded' });
     await waitUntil(async () => (await mobile.evaluate(() => window.__vrmic.snapshot())).connection === 'connected', { label: 'mobile connect' });
     const mobileSnap = await mobile.evaluate(() => window.__vrmic.snapshot());
     check('phone-sized page connects to the headset', mobileSnap.connection === 'connected');
     check('phone layout has no horizontal overflow', await mobile.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), await mobile.evaluate(() => `${document.documentElement.scrollWidth}px / ${window.innerWidth}px`));
     const playBox = await mobile.locator('#playBtn').boundingBox();
     const pauseBox = await mobile.locator('#pauseBtn').boundingBox();
-    check('large play and pause buttons fit on a phone screen', playBox && pauseBox && playBox.width >= 110 && pauseBox.width >= 110 && playBox.y === pauseBox.y);
+    check('large play and pause buttons fit on one phone row', playBox && pauseBox && playBox.width >= 72 && pauseBox.width >= 72 && Math.abs(playBox.y - pauseBox.y) < 2, `${Math.round(playBox?.width || 0)}px / ${Math.round(pauseBox?.width || 0)}px`);
+    await mobile.locator('.nav-item[data-view="soundboard"]').tap();
+    await mobile.locator('#viewSoundboard').waitFor({ state: 'visible' });
     const mobileCursor = packets.length;
     await mobile.locator('#soundGrid .pad').first().tap();
     await waitUntil(() => Boolean(signalAfter(mobileCursor)), { label: 'mobile pad audio' });

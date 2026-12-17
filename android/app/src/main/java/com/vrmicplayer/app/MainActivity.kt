@@ -7,13 +7,25 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.GridLayout
 import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -25,43 +37,107 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.slider.Slider
 import kotlinx.coroutines.launch
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 class MainActivity : AppCompatActivity() {
 
+    // Shell
     private lateinit var statusPill: TextView
-    private lateinit var codeText: TextView
-    private lateinit var codeUrl: TextView
+    private lateinit var screens: Map<String, View>
+    private lateinit var navButtons: Map<String, MaterialButton>
+    private var currentScreen = "home"
+    private var screenShown = false
+
+    // Home
+    private lateinit var heroTitle: TextView
+    private lateinit var heroSubtitle: TextView
+    private lateinit var homePrimaryButton: MaterialButton
+    private lateinit var homeDisconnectButton: MaterialButton
+    private lateinit var homeErrorText: TextView
+    private lateinit var homeQrFrame: FrameLayout
     private lateinit var qrImage: ImageView
+    private lateinit var homeCodeText: TextView
+    private lateinit var homeCopyButton: MaterialButton
     private lateinit var controllerDot: View
     private lateinit var controllerText: TextView
-    private lateinit var toggleServerButton: MaterialButton
-    private lateinit var copyLinkButton: MaterialButton
-    private lateinit var errorText: TextView
+    private lateinit var statsText: TextView
     private lateinit var trackText: TextView
-    private lateinit var muteButton: MaterialButton
+    private lateinit var transportText: TextView
+    private lateinit var homeProgress: ProgressBar
+    private lateinit var homeTimeText: TextView
+    private lateinit var homeToggleButton: MaterialButton
+    private lateinit var homeStopButton: MaterialButton
     private lateinit var volumeSlider: Slider
     private lateinit var volumeValue: TextView
-    private lateinit var statsText: TextView
+    private lateinit var muteButton: MaterialButton
+
+    // Soundboard
+    private lateinit var vrStopAllButton: MaterialButton
+    private lateinit var vrPadSearch: EditText
+    private lateinit var vrCategoryAll: MaterialButton
+    private lateinit var vrCategoryFavorites: MaterialButton
+    private lateinit var vrCategoryBuiltin: MaterialButton
+    private lateinit var vrCategoryCustom: MaterialButton
+    private lateinit var vrPadHint: TextView
+    private lateinit var vrPadGrid: GridLayout
+    private lateinit var vrPadEmpty: LinearLayout
+    private lateinit var vrPadEmptyTitle: TextView
+    private lateinit var vrPadEmptyText: TextView
+
+    // Music
+    private lateinit var musicTrackText: TextView
+    private lateinit var musicMetaText: TextView
+    private lateinit var musicProgress: ProgressBar
+    private lateinit var musicTimeText: TextView
+    private lateinit var musicPrevButton: MaterialButton
+    private lateinit var musicNextButton: MaterialButton
+    private lateinit var musicPlayPauseButton: MaterialButton
+    private lateinit var musicStopButton: MaterialButton
+    private lateinit var musicLoopButton: MaterialButton
+    private lateinit var musicOfflineHint: TextView
+
+    // Connections
+    private lateinit var connectionsStatusText: TextView
+    private lateinit var connectionsDeviceText: TextView
+    private lateinit var connectionsDeviceDetail: TextView
+    private lateinit var toggleServerButton: MaterialButton
+    private lateinit var connectionsDisconnectButton: MaterialButton
+    private lateinit var errorText: TextView
+    private lateinit var codeText: TextView
+    private lateinit var codeUrl: TextView
+    private lateinit var copyLinkButton: MaterialButton
+    private lateinit var qrFrame: FrameLayout
+    private lateinit var qrImageLarge: ImageView
+    private lateinit var networkText: TextView
+
+    // Settings
     private lateinit var portInput: EditText
     private lateinit var applyPortButton: MaterialButton
     private lateinit var newCodeButton: MaterialButton
 
     private var lastQrUrl = ""
-    private var lastStatus: String = ""
+    private var lastStatus = ""
+    private var lastPadSignature = ""
+    private var padSearch = ""
+    private var padCategory = "all"
+    private val favoritePads = mutableSetOf<String>()
+    private lateinit var prefs: android.content.SharedPreferences
 
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // A VR 2D panel should stay awake while the user plays.
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(R.layout.activity_main)
+        prefs = getSharedPreferences("vrmic", Context.MODE_PRIVATE)
+        favoritePads.addAll(prefs.getStringSet(KEY_FAVORITES, emptySet()).orEmpty())
+
         bindViews()
+        setupNavigation()
         setupListeners()
 
-        val prefs = getSharedPreferences("vrmic", Context.MODE_PRIVATE)
         portInput.setText(prefs.getInt("port", StreamHub.DEFAULT_PORT).toString())
 
         lifecycleScope.launch {
@@ -81,50 +157,183 @@ class MainActivity : AppCompatActivity() {
 
     private fun bindViews() {
         statusPill = findViewById(R.id.statusPill)
-        codeText = findViewById(R.id.codeText)
-        codeUrl = findViewById(R.id.codeUrl)
+        screens = mapOf(
+            "home" to findViewById(R.id.screenHome),
+            "soundboard" to findViewById(R.id.screenSoundboard),
+            "music" to findViewById(R.id.screenMusic),
+            "connections" to findViewById(R.id.screenConnections),
+            "settings" to findViewById(R.id.screenSettings),
+        )
+        navButtons = mapOf(
+            "home" to findViewById(R.id.navHome),
+            "soundboard" to findViewById(R.id.navSoundboard),
+            "music" to findViewById(R.id.navMusic),
+            "connections" to findViewById(R.id.navConnections),
+            "settings" to findViewById(R.id.navSettings),
+        )
+        screens.forEach { (name, view) -> view.visibility = if (name == "home") View.VISIBLE else View.GONE }
+
+        heroTitle = findViewById(R.id.heroTitle)
+        heroSubtitle = findViewById(R.id.heroSubtitle)
+        homePrimaryButton = findViewById(R.id.homePrimaryButton)
+        homeDisconnectButton = findViewById(R.id.homeDisconnectButton)
+        homeErrorText = findViewById(R.id.homeErrorText)
+        homeQrFrame = findViewById(R.id.homeQrFrame)
         qrImage = findViewById(R.id.qrImage)
+        homeCodeText = findViewById(R.id.homeCodeText)
+        homeCopyButton = findViewById(R.id.homeCopyButton)
         controllerDot = findViewById(R.id.controllerDot)
         controllerText = findViewById(R.id.controllerText)
-        toggleServerButton = findViewById(R.id.toggleServerButton)
-        copyLinkButton = findViewById(R.id.copyLinkButton)
-        errorText = findViewById(R.id.errorText)
+        statsText = findViewById(R.id.statsText)
         trackText = findViewById(R.id.trackText)
-        muteButton = findViewById(R.id.muteButton)
+        transportText = findViewById(R.id.transportText)
+        homeProgress = findViewById(R.id.homeProgress)
+        homeTimeText = findViewById(R.id.homeTimeText)
+        homeToggleButton = findViewById(R.id.homeToggleButton)
+        homeStopButton = findViewById(R.id.homeStopButton)
         volumeSlider = findViewById(R.id.volumeSlider)
         volumeValue = findViewById(R.id.volumeValue)
-        statsText = findViewById(R.id.statsText)
+        muteButton = findViewById(R.id.muteButton)
+
+        vrStopAllButton = findViewById(R.id.vrStopAllButton)
+        vrPadSearch = findViewById(R.id.vrPadSearch)
+        vrCategoryAll = findViewById(R.id.vrCategoryAll)
+        vrCategoryFavorites = findViewById(R.id.vrCategoryFavorites)
+        vrCategoryBuiltin = findViewById(R.id.vrCategoryBuiltin)
+        vrCategoryCustom = findViewById(R.id.vrCategoryCustom)
+        vrPadHint = findViewById(R.id.vrPadHint)
+        vrPadGrid = findViewById(R.id.vrPadGrid)
+        vrPadEmpty = findViewById(R.id.vrPadEmpty)
+        vrPadEmptyTitle = findViewById(R.id.vrPadEmptyTitle)
+        vrPadEmptyText = findViewById(R.id.vrPadEmptyText)
+
+        musicTrackText = findViewById(R.id.musicTrackText)
+        musicMetaText = findViewById(R.id.musicMetaText)
+        musicProgress = findViewById(R.id.musicProgress)
+        musicTimeText = findViewById(R.id.musicTimeText)
+        musicPrevButton = findViewById(R.id.musicPrevButton)
+        musicNextButton = findViewById(R.id.musicNextButton)
+        musicPlayPauseButton = findViewById(R.id.musicPlayPauseButton)
+        musicStopButton = findViewById(R.id.musicStopButton)
+        musicLoopButton = findViewById(R.id.musicLoopButton)
+        musicOfflineHint = findViewById(R.id.musicOfflineHint)
+
+        connectionsStatusText = findViewById(R.id.connectionsStatusText)
+        connectionsDeviceText = findViewById(R.id.connectionsDeviceText)
+        connectionsDeviceDetail = findViewById(R.id.connectionsDeviceDetail)
+        toggleServerButton = findViewById(R.id.toggleServerButton)
+        connectionsDisconnectButton = findViewById(R.id.connectionsDisconnectButton)
+        errorText = findViewById(R.id.errorText)
+        codeText = findViewById(R.id.codeText)
+        codeUrl = findViewById(R.id.codeUrl)
+        copyLinkButton = findViewById(R.id.copyLinkButton)
+        qrFrame = findViewById(R.id.qrFrame)
+        qrImageLarge = findViewById(R.id.qrImageLarge)
+        networkText = findViewById(R.id.networkText)
+
         portInput = findViewById(R.id.portInput)
         applyPortButton = findViewById(R.id.applyPortButton)
         newCodeButton = findViewById(R.id.newCodeButton)
     }
 
-    private fun setupListeners() {
-        toggleServerButton.setOnClickListener {
-            val state = StreamHub.state.value
-            if (state.serverRunning || state.serverStarting) {
-                StreamService.stop(this)
+    private fun setupNavigation() {
+        navButtons.forEach { (name, button) ->
+            button.setOnClickListener { showScreen(name) }
+        }
+        updateNavStyles()
+    }
+
+    private fun showScreen(name: String) {
+        if (name !in screens) return
+        val animate = screenShown
+        currentScreen = name
+        screenShown = true
+        for ((key, view) in screens) {
+            view.animate().cancel()
+            if (key == name) {
+                view.visibility = View.VISIBLE
+                if (animate) {
+                    view.alpha = 0f
+                    view.translationY = dp(12).toFloat()
+                    view.animate()
+                        .alpha(1f)
+                        .translationY(0f)
+                        .setDuration(190)
+                        .setInterpolator(DecelerateInterpolator())
+                        .start()
+                } else {
+                    view.alpha = 1f
+                    view.translationY = 0f
+                }
             } else {
-                StreamService.start(this)
+                view.visibility = View.GONE
+                view.alpha = 1f
+                view.translationY = 0f
             }
         }
+        updateNavStyles()
+        if (name == "soundboard") renderSoundboard(StreamHub.state.value)
+    }
 
-        copyLinkButton.setOnClickListener {
-            val url = StreamHub.state.value.shareUrl
-            if (url.isNotEmpty()) {
-                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText("VR Mic Player link", url))
-                toast("Controller link copied.")
-            }
+    private fun updateNavStyles() {
+        val accent = Color.parseColor("#7C5CFF")
+        val navText = Color.parseColor("#B7C1D6")
+        val navBg = Color.parseColor("#14FFFFFF")
+        val navStroke = Color.parseColor("#22FFFFFF")
+        val white = Color.WHITE
+        navButtons.forEach { (name, button) ->
+            val selected = name == currentScreen
+            button.backgroundTintList = ColorStateList.valueOf(if (selected) accent else navBg)
+            button.setTextColor(if (selected) white else navText)
+            button.setIconTint(ColorStateList.valueOf(if (selected) white else navText))
+            button.setStrokeColor(ColorStateList.valueOf(if (selected) accent else navStroke))
+            button.strokeWidth = dp(1)
         }
+    }
 
-        muteButton.setOnClickListener {
-            StreamHub.toggleMute()
-        }
+    private fun setupListeners() {
+        homePrimaryButton.setOnClickListener { toggleServer() }
+        toggleServerButton.setOnClickListener { toggleServer() }
+        homeDisconnectButton.setOnClickListener { disconnectController() }
+        connectionsDisconnectButton.setOnClickListener { disconnectController() }
+        homeCopyButton.setOnClickListener { copyLink() }
+        copyLinkButton.setOnClickListener { copyLink() }
 
+        muteButton.setOnClickListener { StreamHub.toggleMute() }
         volumeSlider.addOnChangeListener { _, value, fromUser ->
             if (fromUser) StreamHub.setVolume(value / 100f)
         }
+
+        homeToggleButton.setOnClickListener {
+            val state = StreamHub.state.value
+            sendCommand(if (state.transport == "playing") "pause" else "resume")
+        }
+        homeStopButton.setOnClickListener { sendCommand("stop") }
+
+        musicPlayPauseButton.setOnClickListener {
+            val state = StreamHub.state.value
+            sendCommand(if (state.transport == "playing") "pause" else "resume")
+        }
+        musicPrevButton.setOnClickListener { sendCommand("prev") }
+        musicNextButton.setOnClickListener { sendCommand("next") }
+        musicStopButton.setOnClickListener { sendCommand("stop") }
+        musicLoopButton.setOnClickListener {
+            sendCommand("loop", loop = !StreamHub.state.value.loop)
+        }
+
+        vrStopAllButton.setOnClickListener { sendCommand("stop") }
+        vrCategoryAll.setOnClickListener { selectCategory("all") }
+        vrCategoryFavorites.setOnClickListener { selectCategory("favorites") }
+        vrCategoryBuiltin.setOnClickListener { selectCategory("builtin") }
+        vrCategoryCustom.setOnClickListener { selectCategory("custom") }
+        vrPadSearch.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                padSearch = s?.toString().orEmpty()
+                renderSoundboard(StreamHub.state.value)
+            }
+        })
 
         applyPortButton.setOnClickListener {
             val port = portInput.text.toString().trim().toIntOrNull()
@@ -138,7 +347,6 @@ class MainActivity : AppCompatActivity() {
                 toast("Restarting the server on port $port…")
             }
         }
-
         portInput.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_DONE) {
                 applyPortButton.performClick()
@@ -147,66 +355,144 @@ class MainActivity : AppCompatActivity() {
                 false
             }
         }
-
         newCodeButton.setOnClickListener {
             StreamService.newCode(this)
             toast("New pairing code made. Old links no longer work.")
         }
     }
 
+    private fun toggleServer() {
+        val state = StreamHub.state.value
+        if (state.serverRunning || state.serverStarting) {
+            StreamService.stop(this)
+        } else {
+            StreamService.start(this)
+        }
+    }
+
+    private fun disconnectController() {
+        if (StreamHub.state.value.controllerConnected) {
+            StreamService.disconnectController(this)
+        } else {
+            toast("No controller is connected.")
+        }
+    }
+
+    private fun copyLink() {
+        val url = StreamHub.state.value.shareUrl
+        if (url.isNotEmpty()) {
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("VR Mic Player link", url))
+            toast("Controller link copied.")
+        }
+    }
+
+    private fun sendCommand(action: String, padId: String? = null, loop: Boolean? = null): Boolean {
+        val state = StreamHub.state.value
+        if (!state.controllerConnected) {
+            toast("Connect a controller first.")
+            return false
+        }
+        StreamService.sendCommand(this, action, padId, loop)
+        return true
+    }
+
+    private fun selectCategory(category: String) {
+        padCategory = category
+        renderSoundboard(StreamHub.state.value)
+    }
+
+    // ---------- Render ----------
     private fun render(state: UiState) {
+        renderStatus(state)
+        renderHome(state)
+        renderConnections(state)
+        renderMusic(state)
+        renderSoundboard(state)
+
+        val targetVolume = (state.volume * 100f).roundToInt().coerceIn(0, 100)
+        if (abs(volumeSlider.value - targetVolume) >= 0.5f && !volumeSlider.isPressed) {
+            volumeSlider.value = targetVolume.toFloat()
+        }
+        volumeValue.text = "$targetVolume%"
+        muteButton.text = if (state.muted) "Muted · tap to unmute" else "Mute"
+        val muteFg = Color.parseColor(if (state.muted) "#FFD0D8" else "#F2F5FB")
+        muteButton.backgroundTintList = ColorStateList.valueOf(Color.parseColor(if (state.muted) "#33FB7185" else "#1F2A44"))
+        muteButton.setTextColor(muteFg)
+        muteButton.setIconTint(ColorStateList.valueOf(muteFg))
+
+        applyPortButton.isEnabled = !state.serverStarting
+        if (!portInput.hasFocus() && portInput.text.toString().toIntOrNull() != state.port) {
+            portInput.setText(state.port.toString())
+        }
+    }
+
+    private fun renderStatus(state: UiState) {
         val status = when {
             state.error != null -> "Error"
             state.serverStarting -> "Starting…"
-            state.serverRunning && state.controllerConnected -> "Controller connected"
-            state.serverRunning -> "Waiting for controller"
-            else -> "Sharing stopped"
+            state.serverRunning && state.controllerConnected -> "Connected"
+            state.serverRunning -> "Waiting"
+            else -> "Stopped"
         }
         if (status != lastStatus) {
             lastStatus = status
-            statusPill.text = status
-            val (background, foreground) = when {
-                state.error != null -> Color.parseColor("#33FB7185") to Color.parseColor("#FFD0D8")
-                state.serverStarting -> Color.parseColor("#33FBBF24") to Color.parseColor("#FDE5A7")
-                state.serverRunning && state.controllerConnected -> Color.parseColor("#2E34D399") to Color.parseColor("#C9F8E3")
-                state.serverRunning -> Color.parseColor("#227C5CFF") to Color.parseColor("#D9D0FF")
-                else -> Color.parseColor("#22FFFFFF") to Color.parseColor("#C5CEDF")
+            statusPill.text = if (status == "Connected") "Controller connected" else if (status == "Waiting") "Waiting for controller" else if (status == "Stopped") "Pairing stopped" else status
+            val (background, foreground) = when (status) {
+                "Error" -> Color.parseColor("#33FB7185") to Color.parseColor("#FFD0D8")
+                "Starting…" -> Color.parseColor("#33FBBF24") to Color.parseColor("#FDE5A7")
+                "Connected" -> Color.parseColor("#2E34D399") to Color.parseColor("#C9F8E3")
+                "Waiting" -> Color.parseColor("#337C5CFF") to Color.parseColor("#E1D9FF")
+                else -> Color.parseColor("#22FFFFFF") to Color.parseColor("#C7D0E3")
             }
             statusPill.backgroundTintList = ColorStateList.valueOf(background)
             statusPill.setTextColor(foreground)
         }
+    }
 
-        codeText.text = state.code.ifEmpty { "------" }
+    private fun renderHome(state: UiState) {
+        val running = state.serverRunning || state.serverStarting
 
-        val url = state.shareUrl
-        codeUrl.text = when {
-            url.isNotEmpty() -> url
-            state.serverStarting -> "Waiting for a Wi-Fi address…"
-            state.error != null -> "Server is not running. Check the message below."
-            else -> "No Wi-Fi address found. Connect the headset to Wi-Fi, then start sharing."
+        heroTitle.text = when {
+            state.error != null -> "Server problem"
+            state.serverStarting -> "Starting pairing…"
+            state.serverRunning && state.controllerConnected -> "Controller connected"
+            state.serverRunning -> "Waiting for a controller"
+            else -> "Pairing is stopped"
         }
-        copyLinkButton.isEnabled = url.isNotEmpty()
-
-        if (url != lastQrUrl) {
-            lastQrUrl = url
-            if (url.isNotEmpty()) {
-                qrImage.setImageBitmap(QrCode.create(url))
-                qrImage.contentDescription = "Pairing QR code for $url"
-            } else {
-                qrImage.setImageDrawable(null)
-                qrImage.contentDescription = "No pairing QR code yet"
-            }
+        heroSubtitle.text = when {
+            state.error != null -> "Check the error message in Connections and try again."
+            state.serverStarting -> "Preparing the audio server and Wi-Fi discovery."
+            state.serverRunning && state.controllerConnected -> "Play pads, music and video audio from the controller. Audio plays in your headset."
+            state.serverRunning -> "Open the controller link in Chrome or Edge on a phone or PC on the same Wi-Fi."
+            else -> "Press Connect to start pairing with a controller."
         }
 
-        toggleServerButton.text = if (state.serverRunning || state.serverStarting) "Stop sharing" else "Start sharing"
-        toggleServerButton.isEnabled = !state.serverStarting
-        applyPortButton.isEnabled = !state.serverStarting
+        homePrimaryButton.text = when {
+            state.serverStarting -> "Starting…"
+            state.serverRunning -> "Stop pairing"
+            else -> "Connect"
+        }
+        homePrimaryButton.isEnabled = !state.serverStarting
+        homePrimaryButton.setIconResource(if (running) R.drawable.ic_stop else R.drawable.ic_wifi)
+        homeDisconnectButton.visibility = if (state.controllerConnected) View.VISIBLE else View.GONE
+        homeDisconnectButton.isEnabled = state.controllerConnected
+
+        val error = state.error
+        homeErrorText.text = error ?: ""
+        homeErrorText.visibility = if (error != null) View.VISIBLE else View.GONE
 
         controllerText.text = when {
-            state.controllerConnected -> "Connected: ${state.controllerName ?: "Browser controller"}"
+            state.controllerConnected -> state.controllerName ?: "Browser controller"
             state.serverRunning -> "Waiting for a controller…"
             state.serverStarting -> "Starting the server…"
-            else -> "Sharing is stopped"
+            else -> "No controller connected"
+        }
+        statsText.text = when {
+            state.controllerConnected -> "${state.framesReceived} frames received · ${state.framesDropped} dropped · ${state.framesReceived * 20 / 1000}s audio"
+            state.serverRunning -> "Open the controller link on a phone or PC. On PC, use Connection Settings → Scan Wi-Fi."
+            state.serverStarting -> "Preparing the server and local-network discovery."
+            else -> "Press Connect to start a pairing session."
         }
         controllerDot.backgroundTintList = ColorStateList.valueOf(
             when {
@@ -216,30 +502,380 @@ class MainActivity : AppCompatActivity() {
             },
         )
 
+        val playbackLabel = playbackLabel(state)
+        trackText.text = state.track ?: "Nothing playing"
+        transportText.text = playbackLabel
+        val ratio = if (state.durationMs > 0L) {
+            ((state.positionMs * 1000L) / state.durationMs).toInt().coerceIn(0, 1000)
+        } else {
+            0
+        }
+        homeProgress.setProgress(ratio, true)
+        homeTimeText.text = timeLabel(state)
+
+        val playing = state.transport == "playing"
+        homeToggleButton.text = if (playing) "Pause" else if (state.track != null) "Resume" else "Play"
+        homeToggleButton.setIconResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play)
+        setEnabledState(homeToggleButton, state.controllerConnected)
+        val canStop = state.controllerConnected && (state.track != null || state.active || state.transport != "stopped")
+        setEnabledState(homeStopButton, canStop)
+    }
+
+    private fun renderConnections(state: UiState) {
+        val running = state.serverRunning || state.serverStarting
+        connectionsStatusText.text = when {
+            state.error != null -> "Error"
+            state.serverStarting -> "Starting…"
+            state.serverRunning && state.controllerConnected -> "Connected"
+            state.serverRunning -> "Waiting"
+            else -> "Stopped"
+        }
+        connectionsStatusText.setTextColor(
+            when {
+                state.error != null -> Color.parseColor("#FFD0D8")
+                state.controllerConnected -> Color.parseColor("#C9F8E3")
+                state.serverStarting -> Color.parseColor("#FDE5A7")
+                else -> Color.parseColor("#D9D0FF")
+            },
+        )
+
+        connectionsDeviceText.text = when {
+            state.controllerConnected -> state.controllerName ?: "Browser controller"
+            state.serverRunning -> "Waiting for a controller…"
+            state.serverStarting -> "Starting the server…"
+            else -> "Pairing is stopped"
+        }
+        connectionsDeviceDetail.text = when {
+            state.controllerConnected -> "${state.framesReceived} audio frames received · ${state.framesDropped} dropped"
+            state.serverRunning -> "Open the controller link below, or let the PC controller scan Wi-Fi from Connection Settings."
+            state.serverStarting -> "Preparing the server and local-network discovery."
+            else -> "Press Start pairing to accept a controller."
+        }
+
+        toggleServerButton.text = when {
+            state.serverStarting -> "Starting…"
+            state.serverRunning -> "Stop pairing"
+            else -> "Start pairing"
+        }
+        toggleServerButton.isEnabled = !state.serverStarting
+        toggleServerButton.setIconResource(if (running) R.drawable.ic_stop else R.drawable.ic_link)
+        setEnabledState(connectionsDisconnectButton, state.controllerConnected)
+
         errorText.text = state.error ?: ""
         errorText.visibility = if (state.error != null) View.VISIBLE else View.GONE
 
-        val targetVolume = (state.volume * 100f).roundToInt().coerceIn(0, 100)
-        if (abs(volumeSlider.value - targetVolume) >= 0.5f && !volumeSlider.isPressed) {
-            volumeSlider.value = targetVolume.toFloat()
+        homeCodeText.text = state.code.ifEmpty { "------" }
+        codeText.text = state.code.ifEmpty { "------" }
+        val url = state.shareUrl
+        codeUrl.text = when {
+            url.isNotEmpty() -> url
+            state.serverStarting -> "Waiting for a Wi-Fi address…"
+            state.error != null -> "Server is not running. Check the message above."
+            state.serverRunning -> "No Wi-Fi address found. Connect the headset to Wi-Fi, then restart pairing."
+            else -> "Pairing is stopped."
         }
-        volumeValue.text = "$targetVolume%"
-        muteButton.text = if (state.muted) "Unmute" else "Mute"
+        copyLinkButton.isEnabled = url.isNotEmpty()
+        homeCopyButton.isEnabled = url.isNotEmpty()
 
-        trackText.text = when {
-            state.track != null && state.active -> "Playing: ${state.track}"
-            state.track != null -> "Last sound: ${state.track}"
-            state.active -> "Soundboard audio is playing."
-            else -> "No audio playing yet."
+        networkText.text = if (state.serverRunning) {
+            "This headset: ${state.ip.ifBlank { "no Wi-Fi address" }}:${state.port} · Discovery UDP ${DiscoveryProtocol.PORT}"
+        } else {
+            "Server stopped"
         }
-        statsText.text = "${state.framesReceived} frames received · ${state.framesDropped} dropped"
 
-        if (!portInput.hasFocus() && portInput.text.toString().toIntOrNull() != state.port) {
-            portInput.setText(state.port.toString())
+        if (url != lastQrUrl) {
+            lastQrUrl = url
+            if (url.isNotEmpty()) {
+                val bitmap = QrCode.create(url)
+                qrImage.setImageBitmap(bitmap)
+                qrImageLarge.setImageBitmap(bitmap)
+                qrImage.contentDescription = "Pairing QR code for $url"
+                qrImageLarge.contentDescription = "Pairing QR code for $url"
+                qrImage.imageAlpha = 255
+                qrImageLarge.imageAlpha = 255
+                homeQrFrame.setBackgroundResource(R.drawable.bg_qr)
+                qrFrame.setBackgroundResource(R.drawable.bg_qr)
+            } else {
+                qrImage.setImageDrawable(null)
+                qrImageLarge.setImageDrawable(null)
+                qrImage.contentDescription = "No pairing QR code yet"
+                qrImageLarge.contentDescription = "No pairing QR code yet"
+                homeQrFrame.setBackgroundResource(R.drawable.bg_panel_soft)
+                qrFrame.setBackgroundResource(R.drawable.bg_panel_soft)
+            }
         }
     }
 
+    private fun renderMusic(state: UiState) {
+        musicTrackText.text = state.track ?: "Nothing playing"
+        musicMetaText.text = when {
+            state.track == null && state.active -> "Soundboard audio is playing."
+            state.track == null -> if (state.controllerConnected) "Play a track or pad from the controller." else "Connect a controller to start."
+            else -> playbackLabel(state)
+        }
+        val ratio = if (state.durationMs > 0L) {
+            ((state.positionMs * 1000L) / state.durationMs).toInt().coerceIn(0, 1000)
+        } else {
+            0
+        }
+        musicProgress.setProgress(ratio, true)
+        musicTimeText.text = timeLabel(state)
+
+        val connected = state.controllerConnected
+        val playing = state.transport == "playing"
+        musicPlayPauseButton.text = if (playing) "Pause" else if (state.track != null) "Resume" else "Play"
+        musicPlayPauseButton.setIconResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play)
+        musicLoopButton.text = if (state.loop) "Loop on" else "Loop off"
+        val loopBg = Color.parseColor(if (state.loop) "#407C5CFF" else "#1AFFFFFF")
+        val loopStroke = Color.parseColor(if (state.loop) "#997C5CFF" else "#33FFFFFF")
+        val loopFg = Color.parseColor(if (state.loop) "#EDE7FF" else "#F2F5FB")
+        musicLoopButton.backgroundTintList = ColorStateList.valueOf(loopBg)
+        musicLoopButton.setStrokeColor(ColorStateList.valueOf(loopStroke))
+        musicLoopButton.setTextColor(loopFg)
+        musicLoopButton.setIconTint(ColorStateList.valueOf(loopFg))
+
+        listOf(musicPrevButton, musicNextButton, musicPlayPauseButton, musicStopButton, musicLoopButton).forEach {
+            setEnabledState(it, connected)
+        }
+        musicOfflineHint.visibility = if (connected) View.GONE else View.VISIBLE
+    }
+
+    private fun renderSoundboard(state: UiState, force: Boolean = false) {
+        styleCategory(vrCategoryAll, padCategory == "all")
+        styleCategory(vrCategoryFavorites, padCategory == "favorites")
+        styleCategory(vrCategoryBuiltin, padCategory == "builtin")
+        styleCategory(vrCategoryCustom, padCategory == "custom")
+
+        val signature = buildString {
+            append(state.controllerConnected).append('|')
+            append(padCategory).append('|')
+            append(padSearch).append('|')
+            append(favoritePads.sorted().joinToString(",")).append('|')
+            for (pad in state.pads) {
+                append(pad.id).append(':').append(pad.label).append(':').append(pad.emoji)
+                    .append(':').append(pad.color).append(':').append(pad.kind).append(';')
+            }
+        }
+        if (!force && signature == lastPadSignature) return
+        lastPadSignature = signature
+
+        vrPadHint.text = if (state.controllerConnected) {
+            "Pads come from the connected controller. Tap to play. Long-press to add or remove a favorite."
+        } else {
+            "Connect a controller to play pads. You can still favorite pads while offline."
+        }
+        setEnabledState(vrStopAllButton, state.controllerConnected)
+
+        val query = padSearch.trim().lowercase(Locale.ROOT)
+        val filtered = state.pads.filter { pad ->
+            val inCategory = when (padCategory) {
+                "favorites" -> pad.id in favoritePads
+                "builtin" -> pad.kind == "builtin"
+                "custom" -> pad.kind != "builtin"
+                else -> true
+            }
+            val matchesQuery = query.isEmpty() ||
+                pad.label.lowercase(Locale.ROOT).contains(query) ||
+                pad.emoji.contains(query)
+            inCategory && matchesQuery
+        }
+
+        vrPadGrid.removeAllViews()
+        if (filtered.isEmpty()) {
+            vrPadGrid.visibility = View.GONE
+            vrPadEmpty.visibility = View.VISIBLE
+            vrPadEmptyTitle.text = when {
+                state.pads.isEmpty() -> "No pads yet"
+                padCategory == "favorites" && query.isEmpty() -> "No favorites yet"
+                else -> "No pads found"
+            }
+            vrPadEmptyText.text = when {
+                state.pads.isEmpty() && state.controllerConnected -> "Open the Soundboard page on your controller. Its pads appear here, ready for one-tap play."
+                state.pads.isEmpty() -> "Connect the controller and open its Soundboard page. Your pads load here."
+                padCategory == "favorites" && query.isEmpty() -> "Long-press a pad to add it to your favorites. Long-press it again to remove it."
+                else -> "Try another search word or choose a different category."
+            }
+            return
+        }
+
+        vrPadGrid.visibility = View.VISIBLE
+        vrPadEmpty.visibility = View.GONE
+        for (pad in filtered) vrPadGrid.addView(createPadView(pad, state.controllerConnected))
+    }
+
+    private fun createPadView(pad: VrPad, connected: Boolean): View {
+        val padView = FrameLayout(this)
+        val lp = GridLayout.LayoutParams(
+            GridLayout.spec(GridLayout.UNDEFINED),
+            GridLayout.spec(GridLayout.UNDEFINED, 1f),
+        )
+        lp.width = 0
+        lp.height = dp(122)
+        lp.setMargins(dp(5), dp(5), dp(5), dp(5))
+        padView.layoutParams = lp
+        padView.background = padBackground(pad.color)
+        val selectable = TypedValue()
+        if (theme.resolveAttribute(android.R.attr.selectableItemBackground, selectable, true)) {
+            padView.foreground = ContextCompat.getDrawable(this, selectable.resourceId)
+        }
+        padView.isClickable = true
+        padView.isFocusable = true
+        padView.contentDescription = "Play pad: ${pad.label}"
+        padView.alpha = if (connected) 1f else 0.55f
+
+        val inner = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            )
+            setPadding(dp(8), dp(10), dp(8), dp(10))
+        }
+        val emoji = TextView(this).apply {
+            text = pad.emoji.ifBlank { "✨" }
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 30f)
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            maxLines = 1
+        }
+        val label = TextView(this).apply {
+            text = pad.label
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setLineSpacing(0f, 1.05f)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(4) }
+            setShadowLayer(4f, 0f, 1f, Color.argb(90, 0, 0, 0))
+        }
+        inner.addView(emoji)
+        inner.addView(label)
+        padView.addView(inner)
+
+        if (pad.id in favoritePads) {
+            val star = TextView(this).apply {
+                text = "★"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                setTextColor(Color.parseColor("#FFD166"))
+                layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.TOP or Gravity.END,
+                ).apply { setMargins(0, dp(7), dp(9), 0) }
+            }
+            padView.addView(star)
+        }
+
+        if (pad.kind == "missing") padView.alpha = 0.48f
+
+        padView.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> view.animate().scaleX(0.95f).scaleY(0.95f).setDuration(80).start()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> view.animate().scaleX(1f).scaleY(1f).setDuration(110).start()
+            }
+            false
+        }
+        padView.setOnClickListener {
+            if (!StreamHub.state.value.controllerConnected) {
+                toast("Connect a controller first.")
+                return@setOnClickListener
+            }
+            if (pad.kind == "missing") {
+                toast("This pad has no sound. Fix it on the controller.")
+                return@setOnClickListener
+            }
+            StreamService.sendCommand(this, "trigger_pad", padId = pad.id)
+            it.animate().scaleX(0.96f).scaleY(0.96f).setDuration(70).withEndAction {
+                it.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
+            }.start()
+        }
+        padView.setOnLongClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            val nowFavorite = if (pad.id in favoritePads) {
+                favoritePads.remove(pad.id)
+                false
+            } else {
+                favoritePads.add(pad.id)
+                true
+            }
+            prefs.edit().putStringSet(KEY_FAVORITES, favoritePads.toSet()).apply()
+            toast(if (nowFavorite) "Added \"${pad.label}\" to favorites." else "Removed \"${pad.label}\" from favorites.")
+            renderSoundboard(StreamHub.state.value, force = true)
+            true
+        }
+        return padView
+    }
+
+    private fun padBackground(color: Int): GradientDrawable {
+        val palette = arrayOf(
+            intArrayOf(0xFF8B6CFF.toInt(), 0xFF5634E0.toInt()),
+            intArrayOf(0xFFFF7A9C.toInt(), 0xFFD63A64.toInt()),
+            intArrayOf(0xFFFBBF4D.toInt(), 0xFFE07D16.toInt()),
+            intArrayOf(0xFF34D8A4.toInt(), 0xFF0D9A73.toInt()),
+            intArrayOf(0xFF43C6FF.toInt(), 0xFF1776D8.toInt()),
+            intArrayOf(0xFFFF9A5C.toInt(), 0xFFE0502A.toInt()),
+            intArrayOf(0xFFF472D9.toInt(), 0xFFB02FA3.toInt()),
+            intArrayOf(0xFF9AA8C7.toInt(), 0xFF4B5A7E.toInt()),
+        )
+        val colors = palette[Math.floorMod(color, palette.size)]
+        return GradientDrawable(GradientDrawable.Orientation.TL_BR, colors).apply {
+            cornerRadius = dp(20).toFloat()
+            setStroke(dp(1), Color.argb(48, 255, 255, 255))
+        }
+    }
+
+    private fun styleCategory(button: MaterialButton, selected: Boolean) {
+        val bg = Color.parseColor(if (selected) "#407C5CFF" else "#14FFFFFF")
+        val stroke = Color.parseColor(if (selected) "#997C5CFF" else "#22FFFFFF")
+        val fg = Color.parseColor(if (selected) "#EDE7FF" else "#93A0BA")
+        button.backgroundTintList = ColorStateList.valueOf(bg)
+        button.setStrokeColor(ColorStateList.valueOf(stroke))
+        button.strokeWidth = dp(1)
+        button.setTextColor(fg)
+    }
+
+    private fun playbackLabel(state: UiState): String = when {
+        state.track == null && state.active -> "Soundboard audio is playing"
+        state.track != null && state.transport == "playing" -> "Playing"
+        state.track != null && state.transport == "paused" -> if (state.active) "Paused · soundboard audio active" else "Paused"
+        state.track != null -> if (state.active) "Soundboard audio is playing" else "Stopped"
+        state.controllerConnected -> "Idle — tap a pad or play a track on the controller"
+        else -> "Idle — connect a controller to play audio"
+    }
+
+    private fun timeLabel(state: UiState): String {
+        val duration = if (state.durationMs > 0L) state.durationMs else 0L
+        val position = if (duration > 0L) state.positionMs.coerceIn(0L, duration) else 0L
+        return "${formatMs(position)} / ${formatMs(duration)}"
+    }
+
+    private fun formatMs(ms: Long): String {
+        val totalSeconds = (ms / 1000L).coerceAtLeast(0L)
+        val hours = totalSeconds / 3600
+        val minutes = (totalSeconds % 3600) / 60
+        val seconds = totalSeconds % 60
+        return if (hours > 0) String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
+        else String.format(Locale.US, "%d:%02d", minutes, seconds)
+    }
+
+    private fun setEnabledState(button: MaterialButton, enabled: Boolean) {
+        button.isEnabled = enabled
+        button.alpha = if (enabled) 1f else 0.45f
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).roundToInt()
+
     private fun toast(message: String) {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    }
+
+    companion object {
+        private const val KEY_FAVORITES = "favorite_pads"
     }
 }
