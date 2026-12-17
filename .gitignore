@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+
+# Local test output
+.tmp/
+test-results/
+playwright-report/
+dist/
+
+# Android / Gradle
+android/.gradle/
+android/.kotlin/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+android/*.iml
+android/app/*.iml
+*.jks
+*.keystore
+
+# Local toolchains
+.tools/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/

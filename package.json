@@ -1,0 +1,24 @@
+{
+  "name": "vr-mic-player",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Stream soundboards, music and video audio from a phone or computer to a Meta Quest over the local network.",
+  "scripts": {
+    "start": "node server/server.js",
+    "test": "node --test tests/relay.test.js tests/protocol.test.js",
+    "test:e2e": "node tests/e2e.test.js",
+    "generate:sounds": "node scripts/generate-sounds.js",
+    "generate:fixtures": "node scripts/generate-fixtures.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "ffmpeg-static": "^5.2.0",
+    "playwright": "^1.49.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

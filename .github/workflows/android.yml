@@ -1,0 +1,68 @@
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build and test Android app
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make the Gradle wrapper executable
+        run: chmod +x ./gradlew
+
+      - name: Run unit tests and build the debug APK
+        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug
+
+      - name: Upload the debug APK as a workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VRMicPlayer-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      - name: Copy the APK for a tagged release
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: cp app/build/outputs/apk/debug/app-debug.apk "../VRMicPlayer-${{ github.ref_name }}.apk"
+
+      - name: Publish the GitHub Release with the APK
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: VRMicPlayer-${{ github.ref_name }}.apk
+          body: |
+            Automated build of VR Mic Player ${{ github.ref_name }}.
+
+            **Install on Meta Quest**
+            1. Enable Developer Mode for your headset in the Meta Horizon phone app.
+            2. Connect the headset by USB and run:
+               `adb install -r VRMicPlayer-${{ github.ref_name }}.apk`
+            3. Open **VR Mic Player** from the App Library (under Unknown Sources).
+            4. Scan the QR code with your phone, or open the shown link in Chrome or Edge.
+
+            **Important:** This APK is debug-signed and installs directly on a headset. It is not a Meta Horizon Store submission. Standalone Quest cannot inject app audio into another app's microphone; the APK plays a local monitor. For PCVR, use the controller's monitor output with a virtual audio cable. Read the README and `docs/MICROPHONE_ROUTING.md` for details.
+          draft: false
+          prerelease: false

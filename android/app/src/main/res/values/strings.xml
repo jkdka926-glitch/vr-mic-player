@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">VR Mic Player</string>
+    <string name="notification_channel_name">Streaming status</string>
+    <string name="notification_channel_description">Shows the pairing code while VR Mic Player is ready to receive audio.</string>
+</resources>
