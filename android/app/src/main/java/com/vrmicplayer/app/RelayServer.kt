@@ -38,6 +38,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
@@ -68,8 +72,57 @@ class RelayServer(
 
     suspend fun start() = withContext(Dispatchers.IO) {
         val server = embeddedServer(CIO, port = port, host = "0.0.0.0") { module() }
-        server.start(wait = false)
+        val failure = AtomicReference<Throwable?>(null)
+        val ready = CountDownLatch(1)
+        val starter = Thread({
+            try {
+                server.start(wait = false)
+            } catch (error: Throwable) {
+                failure.set(error)
+            } finally {
+                ready.countDown()
+            }
+        }, "vrmic-server-start").apply {
+            isDaemon = true
+            start()
+        }
+        if (!ready.await(START_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
+            runCatching { server.stop(0L, 0L) }
+            throw IllegalStateException(
+                "No response after ${START_TIMEOUT_MS / 1000} seconds. The port may be blocked or busy.",
+            )
+        }
+        failure.get()?.let { throw it }
+        if (!awaitHealthy()) {
+            runCatching { server.stop(100L, 300L) }
+            throw IllegalStateException("The server started but its health check did not answer on port $port.")
+        }
         engine = server
+    }
+
+    fun isHealthy(): Boolean = awaitHealthy()
+
+    private fun awaitHealthy(): Boolean {
+        val deadline = System.currentTimeMillis() + HEALTH_TIMEOUT_MS
+        while (System.currentTimeMillis() < deadline) {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = URL("http://127.0.0.1:$port/api/health").openConnection() as HttpURLConnection
+                connection.connectTimeout = 1200
+                connection.readTimeout = 1200
+                connection.useCaches = false
+                if (connection.responseCode == 200) {
+                    val body = connection.inputStream.bufferedReader().use { it.readText() }
+                    if (body.contains("\"embedded\":true")) return true
+                }
+            } catch (_: Throwable) {
+                // Retry until the deadline.
+            } finally {
+                runCatching { connection?.disconnect() }
+            }
+            runCatching { Thread.sleep(120) }
+        }
+        return false
     }
 
     suspend fun stop() = withContext(Dispatchers.IO) {
@@ -297,5 +350,10 @@ class RelayServer(
                 connection.sendText(pong.toString())
             }
         }
+    }
+
+    companion object {
+        private const val START_TIMEOUT_MS = 7000L
+        private const val HEALTH_TIMEOUT_MS = 2500L
     }
 }

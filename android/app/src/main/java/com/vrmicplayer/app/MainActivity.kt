@@ -11,6 +11,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.text.Editable
+import android.text.TextUtils
 import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
@@ -22,7 +23,6 @@ import android.view.animation.DecelerateInterpolator
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.FrameLayout
-import android.widget.GridLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -58,8 +58,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var homeErrorText: TextView
     private lateinit var homeQrFrame: FrameLayout
     private lateinit var qrImage: ImageView
+    private lateinit var homeUrlText: TextView
+    private lateinit var homeIpValue: TextView
+    private lateinit var homePortValue: TextView
     private lateinit var homeCodeText: TextView
     private lateinit var homeCopyButton: MaterialButton
+    private lateinit var homeRefreshButton: MaterialButton
     private lateinit var controllerDot: View
     private lateinit var controllerText: TextView
     private lateinit var statsText: TextView
@@ -81,7 +85,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var vrCategoryBuiltin: MaterialButton
     private lateinit var vrCategoryCustom: MaterialButton
     private lateinit var vrPadHint: TextView
-    private lateinit var vrPadGrid: GridLayout
+    private lateinit var vrPadGrid: LinearLayout
     private lateinit var vrPadEmpty: LinearLayout
     private lateinit var vrPadEmptyTitle: TextView
     private lateinit var vrPadEmptyText: TextView
@@ -116,10 +120,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var portInput: EditText
     private lateinit var applyPortButton: MaterialButton
     private lateinit var newCodeButton: MaterialButton
+    private lateinit var versionText: TextView
 
     private var lastQrUrl = ""
     private var lastStatus = ""
     private var lastPadSignature = ""
+    private var lastGridWidth = 0
     private var padSearch = ""
     private var padCategory = "all"
     private val favoritePads = mutableSetOf<String>()
@@ -139,6 +145,15 @@ class MainActivity : AppCompatActivity() {
         setupListeners()
 
         portInput.setText(prefs.getInt("port", StreamHub.DEFAULT_PORT).toString())
+        versionText.text = "VR Mic Player ${appVersionName()} · MIT License"
+
+        vrPadGrid.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
+            val width = right - left
+            if (width > 0 && abs(width - lastGridWidth) >= dp(24)) {
+                lastGridWidth = width
+                if (currentScreen == "soundboard") renderSoundboard(StreamHub.state.value, force = true)
+            }
+        }
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -152,7 +167,14 @@ class MainActivity : AppCompatActivity() {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
 
+        // Start automatically when the app opens. The service has a timeout and health check.
         StreamService.start(this)
+    }
+
+    private fun appVersionName(): String = try {
+        packageManager.getPackageInfo(packageName, 0).versionName ?: "1.2.0"
+    } catch (_: Throwable) {
+        "1.2.0"
     }
 
     private fun bindViews() {
@@ -180,8 +202,12 @@ class MainActivity : AppCompatActivity() {
         homeErrorText = findViewById(R.id.homeErrorText)
         homeQrFrame = findViewById(R.id.homeQrFrame)
         qrImage = findViewById(R.id.qrImage)
+        homeUrlText = findViewById(R.id.homeUrlText)
+        homeIpValue = findViewById(R.id.homeIpValue)
+        homePortValue = findViewById(R.id.homePortValue)
         homeCodeText = findViewById(R.id.homeCodeText)
         homeCopyButton = findViewById(R.id.homeCopyButton)
+        homeRefreshButton = findViewById(R.id.homeRefreshButton)
         controllerDot = findViewById(R.id.controllerDot)
         controllerText = findViewById(R.id.controllerText)
         statsText = findViewById(R.id.statsText)
@@ -234,6 +260,7 @@ class MainActivity : AppCompatActivity() {
         portInput = findViewById(R.id.portInput)
         applyPortButton = findViewById(R.id.applyPortButton)
         newCodeButton = findViewById(R.id.newCodeButton)
+        versionText = findViewById(R.id.versionText)
     }
 
     private fun setupNavigation() {
@@ -254,11 +281,11 @@ class MainActivity : AppCompatActivity() {
                 view.visibility = View.VISIBLE
                 if (animate) {
                     view.alpha = 0f
-                    view.translationY = dp(12).toFloat()
+                    view.translationY = dp(8).toFloat()
                     view.animate()
                         .alpha(1f)
                         .translationY(0f)
-                        .setDuration(190)
+                        .setDuration(160)
                         .setInterpolator(DecelerateInterpolator())
                         .start()
                 } else {
@@ -276,10 +303,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateNavStyles() {
-        val accent = Color.parseColor("#7C5CFF")
-        val navText = Color.parseColor("#B7C1D6")
-        val navBg = Color.parseColor("#14FFFFFF")
-        val navStroke = Color.parseColor("#22FFFFFF")
+        val accent = Color.parseColor("#4C7DFF")
+        val navText = Color.parseColor("#B9C1D0")
+        val navBg = Color.parseColor("#12FFFFFF")
+        val navStroke = Color.parseColor("#26FFFFFF")
         val white = Color.WHITE
         navButtons.forEach { (name, button) ->
             val selected = name == currentScreen
@@ -298,6 +325,10 @@ class MainActivity : AppCompatActivity() {
         connectionsDisconnectButton.setOnClickListener { disconnectController() }
         homeCopyButton.setOnClickListener { copyLink() }
         copyLinkButton.setOnClickListener { copyLink() }
+        homeRefreshButton.setOnClickListener {
+            StreamService.refresh(this)
+            toast("Refreshing connection…")
+        }
 
         muteButton.setOnClickListener { StreamHub.toggleMute() }
         volumeSlider.addOnChangeListener { _, value, fromUser ->
@@ -370,6 +401,20 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun primaryActionLabel(state: UiState): String = when (state.phase) {
+        ServerPhase.INITIALIZING, ServerPhase.STARTING -> "Cancel"
+        ServerPhase.WAITING, ServerPhase.CONNECTED -> "Stop server"
+        ServerPhase.DISCONNECTED -> "Start server"
+        ServerPhase.FAILED -> "Try again"
+    }
+
+    private fun primaryActionIcon(state: UiState): Int = when (state.phase) {
+        ServerPhase.INITIALIZING, ServerPhase.STARTING -> R.drawable.ic_stop
+        ServerPhase.FAILED -> R.drawable.ic_refresh
+        ServerPhase.DISCONNECTED -> R.drawable.ic_link
+        else -> R.drawable.ic_stop
+    }
+
     private fun disconnectController() {
         if (StreamHub.state.value.controllerConnected) {
             StreamService.disconnectController(this)
@@ -384,6 +429,8 @@ class MainActivity : AppCompatActivity() {
             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             clipboard.setPrimaryClip(ClipData.newPlainText("VR Mic Player link", url))
             toast("Controller link copied.")
+        } else {
+            toast("No link yet. Wait for the server to start.")
         }
     }
 
@@ -409,15 +456,16 @@ class MainActivity : AppCompatActivity() {
         renderConnections(state)
         renderMusic(state)
         renderSoundboard(state)
+        renderQr(state.shareUrl)
 
         val targetVolume = (state.volume * 100f).roundToInt().coerceIn(0, 100)
         if (abs(volumeSlider.value - targetVolume) >= 0.5f && !volumeSlider.isPressed) {
             volumeSlider.value = targetVolume.toFloat()
         }
         volumeValue.text = "$targetVolume%"
-        muteButton.text = if (state.muted) "Muted · tap to unmute" else "Mute"
-        val muteFg = Color.parseColor(if (state.muted) "#FFD0D8" else "#F2F5FB")
-        muteButton.backgroundTintList = ColorStateList.valueOf(Color.parseColor(if (state.muted) "#33FB7185" else "#1F2A44"))
+        muteButton.text = if (state.muted) "Muted · Tap to unmute" else "Mute"
+        val muteFg = Color.parseColor(if (state.muted) "#FFD7DB" else "#F2F4F7")
+        muteButton.backgroundTintList = ColorStateList.valueOf(Color.parseColor(if (state.muted) "#3AF2737F" else "#232834"))
         muteButton.setTextColor(muteFg)
         muteButton.setIconTint(ColorStateList.valueOf(muteFg))
 
@@ -428,22 +476,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderStatus(state: UiState) {
-        val status = when {
-            state.error != null -> "Error"
-            state.serverStarting -> "Starting…"
-            state.serverRunning && state.controllerConnected -> "Connected"
-            state.serverRunning -> "Waiting"
-            else -> "Stopped"
-        }
-        if (status != lastStatus) {
-            lastStatus = status
-            statusPill.text = if (status == "Connected") "Controller connected" else if (status == "Waiting") "Waiting for controller" else if (status == "Stopped") "Pairing stopped" else status
-            val (background, foreground) = when (status) {
-                "Error" -> Color.parseColor("#33FB7185") to Color.parseColor("#FFD0D8")
-                "Starting…" -> Color.parseColor("#33FBBF24") to Color.parseColor("#FDE5A7")
-                "Connected" -> Color.parseColor("#2E34D399") to Color.parseColor("#C9F8E3")
-                "Waiting" -> Color.parseColor("#337C5CFF") to Color.parseColor("#E1D9FF")
-                else -> Color.parseColor("#22FFFFFF") to Color.parseColor("#C7D0E3")
+        val label = state.phase.pill
+        if (label != lastStatus) {
+            lastStatus = label
+            statusPill.text = label
+            val (background, foreground) = when (state.phase) {
+                ServerPhase.FAILED -> Color.parseColor("#3AF2737F") to Color.parseColor("#FFD7DB")
+                ServerPhase.INITIALIZING, ServerPhase.STARTING -> Color.parseColor("#33E6B450") to Color.parseColor("#F3D9A4")
+                ServerPhase.CONNECTED -> Color.parseColor("#2E3DD68C") to Color.parseColor("#B9F2D7")
+                ServerPhase.WAITING -> Color.parseColor("#334C7DFF") to Color.parseColor("#DCE6FF")
+                ServerPhase.DISCONNECTED -> Color.parseColor("#1E2430") to Color.parseColor("#C7CDD8")
             }
             statusPill.backgroundTintList = ColorStateList.valueOf(background)
             statusPill.setTextColor(foreground)
@@ -451,54 +493,72 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderHome(state: UiState) {
-        val running = state.serverRunning || state.serverStarting
+        val phase = state.phase
 
-        heroTitle.text = when {
-            state.error != null -> "Server problem"
-            state.serverStarting -> "Starting pairing…"
-            state.serverRunning && state.controllerConnected -> "Controller connected"
-            state.serverRunning -> "Waiting for a controller"
-            else -> "Pairing is stopped"
-        }
-        heroSubtitle.text = when {
-            state.error != null -> "Check the error message in Connections and try again."
-            state.serverStarting -> "Preparing the audio server and Wi-Fi discovery."
-            state.serverRunning && state.controllerConnected -> "Play pads, music and video audio from the controller. Audio plays in your headset."
-            state.serverRunning -> "Open the controller link in Chrome or Edge on a phone or PC on the same Wi-Fi."
-            else -> "Press Connect to start pairing with a controller."
+        heroTitle.text = phase.label
+        heroSubtitle.text = when (phase) {
+            ServerPhase.INITIALIZING -> "Preparing the connection service and audio output."
+            ServerPhase.STARTING -> "Starting the web server on port ${state.port} and checking that it answers."
+            ServerPhase.WAITING -> if (state.ip.isBlank()) {
+                "The server is running, but the headset has no Wi-Fi address. Connect to Wi-Fi, then tap Refresh info."
+            } else {
+                "Open the website below on your PC, or scan the QR code with your phone. Both devices must use the same Wi-Fi."
+            }
+            ServerPhase.CONNECTED -> "${state.controllerName ?: "Controller"} is connected. Tap a pad or a track to play it."
+            ServerPhase.DISCONNECTED -> "The pairing server is stopped. Tap Start server to connect a controller."
+            ServerPhase.FAILED -> "The server could not start. Read the error below, then try again."
         }
 
-        homePrimaryButton.text = when {
-            state.serverStarting -> "Starting…"
-            state.serverRunning -> "Stop pairing"
-            else -> "Connect"
-        }
-        homePrimaryButton.isEnabled = !state.serverStarting
-        homePrimaryButton.setIconResource(if (running) R.drawable.ic_stop else R.drawable.ic_wifi)
+        homePrimaryButton.text = primaryActionLabel(state)
+        homePrimaryButton.setIconResource(primaryActionIcon(state))
+        homePrimaryButton.isEnabled = true
         homeDisconnectButton.visibility = if (state.controllerConnected) View.VISIBLE else View.GONE
         homeDisconnectButton.isEnabled = state.controllerConnected
 
         val error = state.error
         homeErrorText.text = error ?: ""
-        homeErrorText.visibility = if (error != null) View.VISIBLE else View.GONE
+        homeErrorText.visibility = if (!error.isNullOrBlank()) View.VISIBLE else View.GONE
 
-        controllerText.text = when {
-            state.controllerConnected -> state.controllerName ?: "Browser controller"
-            state.serverRunning -> "Waiting for a controller…"
-            state.serverStarting -> "Starting the server…"
-            else -> "No controller connected"
+        val url = state.shareUrl
+        homeUrlText.text = when {
+            url.isNotEmpty() -> url
+            phase == ServerPhase.INITIALIZING || phase == ServerPhase.STARTING -> "Starting the server on port ${state.port}…"
+            phase == ServerPhase.DISCONNECTED -> "Server stopped. Tap Start server to get a website address."
+            phase == ServerPhase.FAILED -> "No website address. Fix the error above, then tap Try again."
+            state.ip.isBlank() -> "No Wi-Fi address. Connect the headset to Wi-Fi, then tap Refresh info."
+            else -> "Starting the server…"
         }
-        statsText.text = when {
-            state.controllerConnected -> "${state.framesReceived} frames received · ${state.framesDropped} dropped · ${state.framesReceived * 20 / 1000}s audio"
-            state.serverRunning -> "Open the controller link on a phone or PC. On PC, use Connection Settings → Scan Wi-Fi."
-            state.serverStarting -> "Preparing the server and local-network discovery."
-            else -> "Press Connect to start a pairing session."
+        homeIpValue.text = state.ip.ifBlank { if (state.serverRunning) "Not connected" else "—" }
+        homePortValue.text = state.port.toString()
+        homeCodeText.text = state.code.ifBlank { "------" }
+        homeCopyButton.isEnabled = url.isNotEmpty()
+        homeRefreshButton.isEnabled = phase != ServerPhase.INITIALIZING && phase != ServerPhase.STARTING
+
+        controllerText.text = when (phase) {
+            ServerPhase.CONNECTED -> state.controllerName ?: "Browser controller"
+            ServerPhase.WAITING -> if (state.ip.isBlank()) "Waiting for Wi-Fi" else "Waiting for a controller"
+            ServerPhase.INITIALIZING, ServerPhase.STARTING -> "Starting…"
+            ServerPhase.FAILED -> "Connection failed"
+            ServerPhase.DISCONNECTED -> "Server stopped"
+        }
+        statsText.text = when (phase) {
+            ServerPhase.CONNECTED -> "${state.framesReceived} frames received · ${state.framesDropped} dropped · ${state.framesReceived * 20 / 1000}s audio"
+            ServerPhase.WAITING -> if (state.ip.isBlank()) {
+                "Connect the headset to Wi-Fi, then tap Refresh info."
+            } else {
+                "Website and QR are ready. Use Refresh info if your Wi-Fi changes."
+            }
+            ServerPhase.INITIALIZING -> "The server starts automatically when you open the app."
+            ServerPhase.STARTING -> "Starting the web server on port ${state.port}…"
+            ServerPhase.FAILED -> "Tap Try again. If it keeps failing, change the port in Settings."
+            ServerPhase.DISCONNECTED -> "Tap Start server to connect a controller."
         }
         controllerDot.backgroundTintList = ColorStateList.valueOf(
-            when {
-                state.controllerConnected -> Color.parseColor("#34D399")
-                state.serverRunning -> Color.parseColor("#FBBF24")
-                else -> Color.parseColor("#8E99B0")
+            when (phase) {
+                ServerPhase.CONNECTED -> Color.parseColor("#3DD68C")
+                ServerPhase.WAITING -> Color.parseColor("#E6B450")
+                ServerPhase.FAILED -> Color.parseColor("#F2737F")
+                else -> Color.parseColor("#6C7585")
             },
         )
 
@@ -522,87 +582,82 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderConnections(state: UiState) {
-        val running = state.serverRunning || state.serverStarting
-        connectionsStatusText.text = when {
-            state.error != null -> "Error"
-            state.serverStarting -> "Starting…"
-            state.serverRunning && state.controllerConnected -> "Connected"
-            state.serverRunning -> "Waiting"
-            else -> "Stopped"
-        }
+        val phase = state.phase
+        connectionsStatusText.text = phase.label
         connectionsStatusText.setTextColor(
-            when {
-                state.error != null -> Color.parseColor("#FFD0D8")
-                state.controllerConnected -> Color.parseColor("#C9F8E3")
-                state.serverStarting -> Color.parseColor("#FDE5A7")
-                else -> Color.parseColor("#D9D0FF")
+            when (phase) {
+                ServerPhase.FAILED -> Color.parseColor("#FFD7DB")
+                ServerPhase.CONNECTED -> Color.parseColor("#B9F2D7")
+                ServerPhase.INITIALIZING, ServerPhase.STARTING -> Color.parseColor("#F3D9A4")
+                ServerPhase.WAITING -> Color.parseColor("#DCE6FF")
+                ServerPhase.DISCONNECTED -> Color.parseColor("#C7CDD8")
             },
         )
 
-        connectionsDeviceText.text = when {
-            state.controllerConnected -> state.controllerName ?: "Browser controller"
-            state.serverRunning -> "Waiting for a controller…"
-            state.serverStarting -> "Starting the server…"
-            else -> "Pairing is stopped"
+        connectionsDeviceText.text = when (phase) {
+            ServerPhase.CONNECTED -> state.controllerName ?: "Browser controller"
+            ServerPhase.WAITING -> if (state.ip.isBlank()) "Waiting for Wi-Fi" else "Waiting for a controller…"
+            ServerPhase.INITIALIZING, ServerPhase.STARTING -> "Starting the server…"
+            ServerPhase.FAILED -> "Connection failed"
+            ServerPhase.DISCONNECTED -> "Server stopped"
         }
-        connectionsDeviceDetail.text = when {
-            state.controllerConnected -> "${state.framesReceived} audio frames received · ${state.framesDropped} dropped"
-            state.serverRunning -> "Open the controller link below, or let the PC controller scan Wi-Fi from Connection Settings."
-            state.serverStarting -> "Preparing the server and local-network discovery."
-            else -> "Press Start pairing to accept a controller."
+        connectionsDeviceDetail.text = when (phase) {
+            ServerPhase.CONNECTED -> "${state.framesReceived} audio frames received · ${state.framesDropped} dropped"
+            ServerPhase.WAITING -> "Open the website below on your PC, or let the PC page scan Wi-Fi in Connection Settings."
+            ServerPhase.INITIALIZING, ServerPhase.STARTING -> "Starting the web server on port ${state.port} and checking that it answers."
+            ServerPhase.FAILED -> "Read the error below. Tap Try again, or open Settings and choose another port."
+            ServerPhase.DISCONNECTED -> "Tap Start server to accept a controller."
         }
 
-        toggleServerButton.text = when {
-            state.serverStarting -> "Starting…"
-            state.serverRunning -> "Stop pairing"
-            else -> "Start pairing"
-        }
-        toggleServerButton.isEnabled = !state.serverStarting
-        toggleServerButton.setIconResource(if (running) R.drawable.ic_stop else R.drawable.ic_link)
+        toggleServerButton.text = primaryActionLabel(state)
+        toggleServerButton.setIconResource(primaryActionIcon(state))
+        toggleServerButton.isEnabled = true
         setEnabledState(connectionsDisconnectButton, state.controllerConnected)
 
-        errorText.text = state.error ?: ""
-        errorText.visibility = if (state.error != null) View.VISIBLE else View.GONE
+        val error = state.error
+        errorText.text = error ?: ""
+        errorText.visibility = if (!error.isNullOrBlank()) View.VISIBLE else View.GONE
 
-        homeCodeText.text = state.code.ifEmpty { "------" }
-        codeText.text = state.code.ifEmpty { "------" }
         val url = state.shareUrl
+        codeText.text = state.code.ifBlank { "------" }
         codeUrl.text = when {
             url.isNotEmpty() -> url
-            state.serverStarting -> "Waiting for a Wi-Fi address…"
-            state.error != null -> "Server is not running. Check the message above."
-            state.serverRunning -> "No Wi-Fi address found. Connect the headset to Wi-Fi, then restart pairing."
-            else -> "Pairing is stopped."
+            phase == ServerPhase.INITIALIZING || phase == ServerPhase.STARTING -> "Starting the server on port ${state.port}…"
+            phase == ServerPhase.DISCONNECTED -> "Server stopped. Tap Start server."
+            phase == ServerPhase.FAILED -> "No website address. Fix the error above."
+            state.ip.isBlank() -> "No Wi-Fi address yet. Connect the headset to Wi-Fi, then tap Refresh info on Home."
+            else -> "Waiting for the server…"
         }
         copyLinkButton.isEnabled = url.isNotEmpty()
-        homeCopyButton.isEnabled = url.isNotEmpty()
 
-        networkText.text = if (state.serverRunning) {
-            "This headset: ${state.ip.ifBlank { "no Wi-Fi address" }}:${state.port} · Discovery UDP ${DiscoveryProtocol.PORT}"
-        } else {
-            "Server stopped"
+        networkText.text = when {
+            state.serverRunning -> "This headset: ${state.ip.ifBlank { "no Wi-Fi address" }}:${state.port} · Discovery UDP ${DiscoveryProtocol.PORT}"
+            phase == ServerPhase.FAILED -> "Connection failed"
+            phase == ServerPhase.DISCONNECTED -> "Server stopped"
+            else -> "Starting server on port ${state.port}…"
         }
+    }
 
-        if (url != lastQrUrl) {
-            lastQrUrl = url
-            if (url.isNotEmpty()) {
-                val bitmap = QrCode.create(url)
-                qrImage.setImageBitmap(bitmap)
-                qrImageLarge.setImageBitmap(bitmap)
-                qrImage.contentDescription = "Pairing QR code for $url"
-                qrImageLarge.contentDescription = "Pairing QR code for $url"
-                qrImage.imageAlpha = 255
-                qrImageLarge.imageAlpha = 255
-                homeQrFrame.setBackgroundResource(R.drawable.bg_qr)
-                qrFrame.setBackgroundResource(R.drawable.bg_qr)
-            } else {
-                qrImage.setImageDrawable(null)
-                qrImageLarge.setImageDrawable(null)
-                qrImage.contentDescription = "No pairing QR code yet"
-                qrImageLarge.contentDescription = "No pairing QR code yet"
-                homeQrFrame.setBackgroundResource(R.drawable.bg_panel_soft)
-                qrFrame.setBackgroundResource(R.drawable.bg_panel_soft)
-            }
+    private fun renderQr(url: String) {
+        if (url == lastQrUrl) return
+        lastQrUrl = url
+        if (url.isNotEmpty()) {
+            val bitmap = QrCode.create(url)
+            qrImage.setImageBitmap(bitmap)
+            qrImageLarge.setImageBitmap(bitmap)
+            qrImage.contentDescription = "Pairing QR code for $url"
+            qrImageLarge.contentDescription = "Pairing QR code for $url"
+            qrImage.imageAlpha = 255
+            qrImageLarge.imageAlpha = 255
+            homeQrFrame.setBackgroundResource(R.drawable.bg_qr)
+            qrFrame.setBackgroundResource(R.drawable.bg_qr)
+        } else {
+            qrImage.setImageDrawable(null)
+            qrImageLarge.setImageDrawable(null)
+            qrImage.contentDescription = "No pairing QR code yet"
+            qrImageLarge.contentDescription = "No pairing QR code yet"
+            homeQrFrame.setBackgroundResource(R.drawable.bg_panel_soft)
+            qrFrame.setBackgroundResource(R.drawable.bg_panel_soft)
         }
     }
 
@@ -626,9 +681,9 @@ class MainActivity : AppCompatActivity() {
         musicPlayPauseButton.text = if (playing) "Pause" else if (state.track != null) "Resume" else "Play"
         musicPlayPauseButton.setIconResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play)
         musicLoopButton.text = if (state.loop) "Loop on" else "Loop off"
-        val loopBg = Color.parseColor(if (state.loop) "#407C5CFF" else "#1AFFFFFF")
-        val loopStroke = Color.parseColor(if (state.loop) "#997C5CFF" else "#33FFFFFF")
-        val loopFg = Color.parseColor(if (state.loop) "#EDE7FF" else "#F2F5FB")
+        val loopBg = Color.parseColor(if (state.loop) "#334C7DFF" else "#14FFFFFF")
+        val loopStroke = Color.parseColor(if (state.loop) "#804C7DFF" else "#2EFFFFFF")
+        val loopFg = Color.parseColor(if (state.loop) "#DCE6FF" else "#F2F4F7")
         musicLoopButton.backgroundTintList = ColorStateList.valueOf(loopBg)
         musicLoopButton.setStrokeColor(ColorStateList.valueOf(loopStroke))
         musicLoopButton.setTextColor(loopFg)
@@ -650,6 +705,7 @@ class MainActivity : AppCompatActivity() {
             append(state.controllerConnected).append('|')
             append(padCategory).append('|')
             append(padSearch).append('|')
+            append(lastGridWidth).append('|')
             append(favoritePads.sorted().joinToString(",")).append('|')
             for (pad in state.pads) {
                 append(pad.id).append(':').append(pad.label).append(':').append(pad.emoji)
@@ -700,18 +756,42 @@ class MainActivity : AppCompatActivity() {
 
         vrPadGrid.visibility = View.VISIBLE
         vrPadEmpty.visibility = View.GONE
-        for (pad in filtered) vrPadGrid.addView(createPadView(pad, state.controllerConnected))
+
+        // Adaptive columns: never squeeze pad labels into vertical letters on narrow panels.
+        val availableWidth = if (vrPadGrid.width > 0) vrPadGrid.width else resources.displayMetrics.widthPixels - dp(40)
+        val columns = (availableWidth / dp(132)).coerceIn(2, 6)
+        var row: LinearLayout? = null
+        filtered.forEachIndexed { index, pad ->
+            if (index % columns == 0) {
+                row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    )
+                }
+                vrPadGrid.addView(row)
+            }
+            row?.addView(createPadView(pad, state.controllerConnected))
+        }
+        // Fill the last row so columns keep equal widths.
+        val remainder = filtered.size % columns
+        if (remainder != 0) {
+            repeat(columns - remainder) {
+                row?.addView(View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, dp(110), 1f).apply {
+                        setMargins(dp(4), dp(4), dp(4), dp(4))
+                    }
+                    visibility = View.INVISIBLE
+                })
+            }
+        }
     }
 
     private fun createPadView(pad: VrPad, connected: Boolean): View {
         val padView = FrameLayout(this)
-        val lp = GridLayout.LayoutParams(
-            GridLayout.spec(GridLayout.UNDEFINED),
-            GridLayout.spec(GridLayout.UNDEFINED, 1f),
-        )
-        lp.width = 0
-        lp.height = dp(122)
-        lp.setMargins(dp(5), dp(5), dp(5), dp(5))
+        val lp = LinearLayout.LayoutParams(0, dp(110), 1f)
+        lp.setMargins(dp(4), dp(4), dp(4), dp(4))
         padView.layoutParams = lp
         padView.background = padBackground(pad.color)
         val selectable = TypedValue()
@@ -734,7 +814,7 @@ class MainActivity : AppCompatActivity() {
         }
         val emoji = TextView(this).apply {
             text = pad.emoji.ifBlank { "✨" }
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 30f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f)
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
             maxLines = 1
@@ -745,14 +825,14 @@ class MainActivity : AppCompatActivity() {
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
-            maxLines = 2
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            setLineSpacing(0f, 1.05f)
+            // One horizontal line only. It shrinks to fit and then ellipsizes; letters never stack.
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setAutoSizeTextTypeUniformWithConfiguration(9, 13, 1, TypedValue.COMPLEX_UNIT_SP)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             ).apply { topMargin = dp(4) }
-            setShadowLayer(4f, 0f, 1f, Color.argb(90, 0, 0, 0))
         }
         inner.addView(emoji)
         inner.addView(label)
@@ -761,13 +841,13 @@ class MainActivity : AppCompatActivity() {
         if (pad.id in favoritePads) {
             val star = TextView(this).apply {
                 text = "★"
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 setTextColor(Color.parseColor("#FFD166"))
                 layoutParams = FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.WRAP_CONTENT,
                     FrameLayout.LayoutParams.WRAP_CONTENT,
                     Gravity.TOP or Gravity.END,
-                ).apply { setMargins(0, dp(7), dp(9), 0) }
+                ).apply { setMargins(0, dp(7), dp(8), 0) }
             }
             padView.addView(star)
         }
@@ -776,8 +856,8 @@ class MainActivity : AppCompatActivity() {
 
         padView.setOnTouchListener { view, event ->
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> view.animate().scaleX(0.95f).scaleY(0.95f).setDuration(80).start()
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> view.animate().scaleX(1f).scaleY(1f).setDuration(110).start()
+                MotionEvent.ACTION_DOWN -> view.animate().scaleX(0.96f).scaleY(0.96f).setDuration(70).start()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> view.animate().scaleX(1f).scaleY(1f).setDuration(100).start()
             }
             false
         }
@@ -792,7 +872,7 @@ class MainActivity : AppCompatActivity() {
             }
             StreamService.sendCommand(this, "trigger_pad", padId = pad.id)
             it.animate().scaleX(0.96f).scaleY(0.96f).setDuration(70).withEndAction {
-                it.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
+                it.animate().scaleX(1f).scaleY(1f).setDuration(110).start()
             }.start()
         }
         padView.setOnLongClickListener {
@@ -813,27 +893,29 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun padBackground(color: Int): GradientDrawable {
-        val palette = arrayOf(
-            intArrayOf(0xFF8B6CFF.toInt(), 0xFF5634E0.toInt()),
-            intArrayOf(0xFFFF7A9C.toInt(), 0xFFD63A64.toInt()),
-            intArrayOf(0xFFFBBF4D.toInt(), 0xFFE07D16.toInt()),
-            intArrayOf(0xFF34D8A4.toInt(), 0xFF0D9A73.toInt()),
-            intArrayOf(0xFF43C6FF.toInt(), 0xFF1776D8.toInt()),
-            intArrayOf(0xFFFF9A5C.toInt(), 0xFFE0502A.toInt()),
-            intArrayOf(0xFFF472D9.toInt(), 0xFFB02FA3.toInt()),
-            intArrayOf(0xFF9AA8C7.toInt(), 0xFF4B5A7E.toInt()),
+        val palette = intArrayOf(
+            0xFF4C7DFF.toInt(),
+            0xFFD9577A.toInt(),
+            0xFFC18B2E.toInt(),
+            0xFF2F9E77.toInt(),
+            0xFF2F8FD0.toInt(),
+            0xFFC85E30.toInt(),
+            0xFF9B56BC.toInt(),
+            0xFF5D6B84.toInt(),
         )
-        val colors = palette[Math.floorMod(color, palette.size)]
-        return GradientDrawable(GradientDrawable.Orientation.TL_BR, colors).apply {
-            cornerRadius = dp(20).toFloat()
-            setStroke(dp(1), Color.argb(48, 255, 255, 255))
+        val fill = palette[Math.floorMod(color, palette.size)]
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            setColor(fill)
+            cornerRadius = dp(10).toFloat()
+            setStroke(dp(1), Color.argb(42, 255, 255, 255))
         }
     }
 
     private fun styleCategory(button: MaterialButton, selected: Boolean) {
-        val bg = Color.parseColor(if (selected) "#407C5CFF" else "#14FFFFFF")
-        val stroke = Color.parseColor(if (selected) "#997C5CFF" else "#22FFFFFF")
-        val fg = Color.parseColor(if (selected) "#EDE7FF" else "#93A0BA")
+        val bg = Color.parseColor(if (selected) "#334C7DFF" else "#12FFFFFF")
+        val stroke = Color.parseColor(if (selected) "#804C7DFF" else "#26FFFFFF")
+        val fg = Color.parseColor(if (selected) "#DCE6FF" else "#98A2B3")
         button.backgroundTintList = ColorStateList.valueOf(bg)
         button.setStrokeColor(ColorStateList.valueOf(stroke))
         button.strokeWidth = dp(1)

@@ -1,6 +1,6 @@
 {
   "name": "vr-mic-player",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "description": "Stream soundboards, music and video audio from a phone or computer to a Meta Quest over the local network.",

@@ -5,10 +5,19 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-/** Everything the headset UI and the menu-bar notification need to show. */
+/** Real connection phases shown in the UI. No "starting" phase can stay forever without an error. */
+enum class ServerPhase(val label: String, val pill: String) {
+    INITIALIZING("Initializing", "Initializing"),
+    STARTING("Starting server…", "Starting…"),
+    WAITING("Waiting for connection", "Waiting"),
+    CONNECTED("Connected", "Connected"),
+    DISCONNECTED("Disconnected", "Stopped"),
+    FAILED("Connection failed", "Failed"),
+}
+
+/** Everything the headset UI and the notification need to show. */
 data class UiState(
-    val serverStarting: Boolean = true,
-    val serverRunning: Boolean = false,
+    val phase: ServerPhase = ServerPhase.INITIALIZING,
     val ip: String = "",
     val port: Int = StreamHub.DEFAULT_PORT,
     val code: String = "",
@@ -27,8 +36,18 @@ data class UiState(
     val pads: List<VrPad> = emptyList(),
     val error: String? = null,
 ) {
+    val serverStarting: Boolean
+        get() = phase == ServerPhase.INITIALIZING || phase == ServerPhase.STARTING
+
+    val serverRunning: Boolean
+        get() = phase == ServerPhase.WAITING || phase == ServerPhase.CONNECTED
+
     val shareUrl: String
-        get() = if (ip.isBlank() || code.isBlank()) "" else "http://$ip:$port/?code=$code"
+        get() = if (serverRunning && ip.isNotBlank() && code.isNotBlank()) {
+            "http://$ip:$port/?code=$code"
+        } else {
+            ""
+        }
 }
 
 /**
@@ -65,13 +84,138 @@ object StreamHub {
 
     fun toggleMute() = setMuted(!_state.value.muted)
 
+    fun markInitializing(
+        port: Int,
+        code: String,
+        volume: Float,
+        muted: Boolean,
+        pads: List<VrPad>,
+    ) {
+        _state.update {
+            it.copy(
+                phase = ServerPhase.INITIALIZING,
+                ip = "",
+                port = port,
+                code = code,
+                controllerConnected = false,
+                controllerName = null,
+                volume = volume,
+                muted = muted,
+                framesReceived = 0L,
+                framesDropped = 0L,
+                active = false,
+                transport = "stopped",
+                track = null,
+                loop = false,
+                positionMs = 0L,
+                durationMs = 0L,
+                pads = pads,
+                error = null,
+            )
+        }
+    }
+
+    fun markStarting(port: Int, code: String) {
+        _state.update {
+            it.copy(
+                phase = ServerPhase.STARTING,
+                ip = "",
+                port = port,
+                code = code,
+                controllerConnected = false,
+                controllerName = null,
+                framesReceived = 0L,
+                framesDropped = 0L,
+                active = false,
+                transport = "stopped",
+                track = null,
+                loop = false,
+                positionMs = 0L,
+                durationMs = 0L,
+                error = null,
+            )
+        }
+    }
+
+    fun markWaiting(ip: String, port: Int, code: String) {
+        _state.update {
+            it.copy(
+                phase = ServerPhase.WAITING,
+                ip = ip,
+                port = port,
+                code = code,
+                controllerConnected = false,
+                controllerName = null,
+                error = null,
+            )
+        }
+    }
+
+    fun markDisconnected() {
+        _state.update {
+            it.copy(
+                phase = ServerPhase.DISCONNECTED,
+                ip = "",
+                controllerConnected = false,
+                controllerName = null,
+                active = false,
+                transport = "stopped",
+                track = null,
+                loop = false,
+                positionMs = 0L,
+                durationMs = 0L,
+                error = null,
+            )
+        }
+    }
+
+    fun markFailed(message: String) {
+        _state.update {
+            it.copy(
+                phase = ServerPhase.FAILED,
+                ip = "",
+                controllerConnected = false,
+                controllerName = null,
+                active = false,
+                transport = "stopped",
+                track = null,
+                loop = false,
+                positionMs = 0L,
+                durationMs = 0L,
+                error = message,
+            )
+        }
+    }
+
+    /** Refresh only the Wi-Fi address of a running server. */
+    fun setIp(ip: String) {
+        _state.update {
+            if (it.serverRunning && it.ip != ip) it.copy(ip = ip) else it
+        }
+    }
+
+    /** A non-fatal problem such as audio output failing after the server started. */
+    fun setWarning(message: String?) {
+        _state.update {
+            if (it.phase == ServerPhase.FAILED) it else it.copy(error = message)
+        }
+    }
+
     fun controllerRenamed(name: String) {
-        _state.update { it.copy(controllerConnected = true, controllerName = name) }
+        _state.update {
+            it.copy(
+                phase = ServerPhase.CONNECTED,
+                controllerConnected = true,
+                controllerName = name,
+            )
+        }
     }
 
     fun connectionRemoved() {
-        _state.update {
-            it.copy(
+        _state.update { current ->
+            val nextPhase = if (current.phase == ServerPhase.CONNECTED) ServerPhase.WAITING else current.phase
+            current.copy(
+                phase = nextPhase,
                 controllerConnected = false,
                 controllerName = null,
                 active = false,

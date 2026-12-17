@@ -10,6 +10,9 @@ import java.net.SocketTimeoutException
 /**
  * Answers local-network discovery requests from the PC controller page.
  * Runs only while the pairing server is running.
+ *
+ * Socket setup and receiving run only on the worker thread. Android throws
+ * NetworkOnMainThreadException if a DatagramSocket is bound on the main thread.
  */
 class DiscoveryResponder(
     private val nameProvider: () -> String,
@@ -25,8 +28,16 @@ class DiscoveryResponder(
     fun start(context: Context) {
         if (running) return
         running = true
+        val appContext = context.applicationContext
+        thread = Thread({ runSocket(appContext) }, "vrmic-discovery").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    private fun runSocket(context: Context) {
         try {
-            val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            val wifi = context.getSystemService(Context.WIFI_SERVICE) as? WifiManager
             multicastLock = wifi?.createMulticastLock("vrmic_discovery")?.apply {
                 setReferenceCounted(false)
                 runCatching { acquire() }
@@ -34,16 +45,19 @@ class DiscoveryResponder(
             val udp = DatagramSocket(null).apply {
                 reuseAddress = true
                 broadcast = true
-                bind(InetSocketAddress(DiscoveryProtocol.PORT))
+                bind(InetSocketAddress("0.0.0.0", DiscoveryProtocol.PORT))
                 soTimeout = 1000
             }
             socket = udp
-            thread = Thread({ listen(udp) }, "vrmic-discovery").apply {
-                isDaemon = true
-                start()
+            if (!running) {
+                runCatching { udp.close() }
+                return
             }
+            listen(udp)
         } catch (_: Throwable) {
-            stop()
+            // Port blocked or Wi-Fi multicast not permitted. Manual address entry still works.
+            running = false
+            cleanup()
         }
     }
 
@@ -73,6 +87,13 @@ class DiscoveryResponder(
         socket = null
         thread?.interrupt()
         thread = null
+        runCatching { multicastLock?.release() }
+        multicastLock = null
+    }
+
+    private fun cleanup() {
+        runCatching { socket?.close() }
+        socket = null
         runCatching { multicastLock?.release() }
         multicastLock = null
     }

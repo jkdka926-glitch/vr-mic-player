@@ -9,6 +9,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
@@ -32,11 +34,15 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.util.Collections
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Keeps the relay server and the monitor player alive while the user plays
  * another app. It runs as a mediaPlayback foreground service.
+ *
+ * Every server start has a hard timeout, a health check, and a watchdog state
+ * update, so the UI can never stay on "Starting" forever.
  */
 class StreamService : Service() {
 
@@ -51,6 +57,24 @@ class StreamService : Service() {
     private var discovery: DiscoveryResponder? = null
     private var lastNotificationText = ""
     private lateinit var prefs: SharedPreferences
+    private val startAttempt = AtomicLong(0)
+    private var networkCallbackRegistered = false
+
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            serviceScope.launch(Dispatchers.IO) {
+                delay(250)
+                refreshIpOnly()
+            }
+        }
+
+        override fun onLost(network: Network) {
+            serviceScope.launch(Dispatchers.IO) {
+                delay(900)
+                refreshIpOnly()
+            }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -59,30 +83,22 @@ class StreamService : Service() {
         deviceName = "${Build.MANUFACTURER} ${Build.MODEL}".trim().ifEmpty { "VR headset" }
 
         createNotificationChannel()
-        startForegroundCompat("Starting the audio server…")
+        startForegroundCompat("Initializing connection…")
 
         val savedVolume = prefs.getFloat(KEY_VOLUME, 0.8f).coerceIn(0f, 1f)
         val savedMuted = prefs.getBoolean(KEY_MUTED, false)
-        StreamHub.update {
-            it.copy(
-                serverStarting = true,
-                serverRunning = false,
-                ip = "",
-                port = currentPort,
-                code = "",
-                volume = savedVolume,
-                muted = savedMuted,
-                framesReceived = 0,
-                framesDropped = 0,
-                active = false,
-                pads = PadCodec.decodePads(prefs.getString(KEY_PADS, null)),
-                error = null,
-            )
-        }
+        val savedPads = runCatching { PadCodec.decodePads(prefs.getString(KEY_PADS, null)) }.getOrDefault(emptyList())
+        StreamHub.markInitializing(
+            port = currentPort,
+            code = currentCode.get(),
+            volume = savedVolume,
+            muted = savedMuted,
+            pads = savedPads,
+        )
 
         val pcmPlayer = PcmPlayer(
             onStats = { frames, dropped, active -> StreamHub.updateStats(frames, dropped, active) },
-            onError = { message -> StreamHub.update { it.copy(error = message) } },
+            onError = { message -> StreamHub.setWarning("Audio warning: $message") },
         )
         pcmPlayer.setVolume(savedVolume)
         pcmPlayer.setMuted(savedMuted)
@@ -97,40 +113,31 @@ class StreamService : Service() {
             prefs.edit().putBoolean(KEY_MUTED, value).apply()
         }
 
-        serviceScope.launch { restartRelay(currentPort) }
+        serviceScope.launch(Dispatchers.IO) { restartRelay(currentPort) }
 
-        // Wi-Fi addresses can change while the service runs. Refresh the pairing link.
-        serviceScope.launch {
+        // Wi-Fi addresses can change while the service runs. Refresh the link quickly.
+        serviceScope.launch(Dispatchers.IO) {
             while (isActive) {
-                delay(5_000)
-                if (!relayBusy && relay != null) {
-                    val refreshed = withContext(Dispatchers.IO) { findLocalIpv4() }
-                    if (refreshed.isNotEmpty() && refreshed != StreamHub.state.value.ip) {
-                        StreamHub.update { it.copy(ip = refreshed) }
-                    }
-                }
+                delay(IP_REFRESH_MS)
+                refreshIpOnly()
             }
         }
 
         serviceScope.launch {
-            StreamHub.state.collectLatest { state ->
-                val text = when {
-                    state.error != null -> "Server error: ${state.error}"
-                    state.serverStarting -> "Starting the audio server…"
-                    !state.serverRunning -> "Sharing is stopped"
-                    state.controllerConnected -> "Streaming from ${state.controllerName ?: "controller"} · Code ${state.code}"
-                    else -> "Waiting for a controller · Code ${state.code}"
-                }
-                updateNotification(text)
-            }
+            StreamHub.state.collectLatest { state -> updateNotification(notificationText(state)) }
         }
+
+        registerNetworkCallback()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_STOP -> serviceScope.launch { stopRelay() }
-            ACTION_START -> serviceScope.launch {
+            ACTION_STOP -> serviceScope.launch(Dispatchers.IO) { stopRelay() }
+            ACTION_START -> serviceScope.launch(Dispatchers.IO) {
                 if (!relayBusy && relay == null) restartRelay(currentPort)
+            }
+            ACTION_REFRESH -> serviceScope.launch(Dispatchers.IO) {
+                if (!relayBusy) refreshConnection()
             }
             ACTION_DISCONNECT -> relay?.disconnectController()
             ACTION_COMMAND -> {
@@ -149,7 +156,9 @@ class StreamService : Service() {
                 val currentRelay = relay
                 if (currentRelay != null) {
                     currentRelay.updateCode(newCode)
-                    StreamHub.update { it.copy(code = newCode, controllerConnected = false, controllerName = null) }
+                    StreamHub.update {
+                        it.copy(code = newCode, controllerConnected = false, controllerName = null)
+                    }
                 } else {
                     StreamHub.update { it.copy(code = newCode) }
                 }
@@ -159,7 +168,7 @@ class StreamService : Service() {
                 if (requested in 1024..65535) {
                     currentPort = requested
                     prefs.edit().putInt(KEY_PORT, requested).apply()
-                    serviceScope.launch { restartRelay(requested) }
+                    serviceScope.launch(Dispatchers.IO) { restartRelay(requested) }
                 }
             }
         }
@@ -169,27 +178,25 @@ class StreamService : Service() {
     private suspend fun restartRelay(port: Int) {
         relayMutex.withLock {
             relayBusy = true
+            val attempt = startAttempt.incrementAndGet()
+            // Watchdog: even if something unexpected blocks a lower layer, the UI gets a real error.
+            serviceScope.launch {
+                delay(START_WATCHDOG_MS)
+                if (startAttempt.get() == attempt && StreamHub.state.value.serverStarting) {
+                    StreamHub.markFailed(
+                        "The server did not finish starting in time. Tap Try again or Refresh info. " +
+                            "If it still fails, open Settings and choose a different port.",
+                    )
+                }
+            }
             val previous = relay
             relay = null
             stopDiscovery()
             try {
                 runCatching { previous?.stop() }
-                StreamHub.connectionRemoved()
-                StreamHub.update {
-                    it.copy(
-                        serverStarting = true,
-                        serverRunning = false,
-                        ip = "",
-                        port = port,
-                        code = currentCode.get(),
-                        error = null,
-                    )
-                }
-                val pcmPlayer = player
-                if (pcmPlayer == null) {
-                    StreamHub.update { it.copy(serverStarting = false, error = "Audio player is not ready.") }
-                    return@withLock
-                }
+                StreamHub.markStarting(port, currentCode.get())
+                val pcmPlayer = player ?: throw IllegalStateException("The audio player is not ready.")
+
                 val newRelay = RelayServer(
                     context = applicationContext,
                     player = pcmPlayer,
@@ -202,62 +209,120 @@ class StreamService : Service() {
                 )
                 try {
                     newRelay.start()
+                    if (startAttempt.get() != attempt) {
+                        runCatching { newRelay.stop() }
+                        return@withLock
+                    }
                     relay = newRelay
                     startDiscovery()
-                    val ip = withContext(Dispatchers.IO) { findLocalIpv4() }
-                    StreamHub.update {
-                        it.copy(
-                            serverStarting = false,
-                            serverRunning = true,
-                            ip = ip,
-                            port = port,
-                            code = newRelay.code,
-                            error = null,
-                        )
+                    val ip = withTimeoutOrNull(IP_TIMEOUT_MS) {
+                        withContext(Dispatchers.IO) { findLocalIpv4() }
+                    } ?: ""
+                    if (startAttempt.get() != attempt) {
+                        if (relay === newRelay) relay = null
+                        stopDiscovery()
+                        runCatching { newRelay.stop() }
+                        return@withLock
                     }
+                    StreamHub.markWaiting(ip = ip, port = port, code = newRelay.code)
                 } catch (cancelled: CancellationException) {
+                    if (relay === newRelay) relay = null
+                    stopDiscovery()
                     runCatching { newRelay.stop() }
                     throw cancelled
                 } catch (error: Throwable) {
+                    if (relay === newRelay) relay = null
+                    stopDiscovery()
                     runCatching { newRelay.stop() }
-                    StreamHub.update {
-                        it.copy(
-                            serverStarting = false,
-                            serverRunning = false,
-                            ip = "",
-                            port = port,
-                            code = currentCode.get(),
-                            error = "Could not start the server on port $port. ${error.message ?: "The port may be in use."}",
-                        )
-                    }
+                    StreamHub.markFailed(serverErrorMessage(port, error))
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                StreamHub.markFailed(serverErrorMessage(port, error))
             } finally {
                 relayBusy = false
             }
         }
     }
 
+    private fun serverErrorMessage(port: Int, error: Throwable): String {
+        val raw = error.message?.trim().orEmpty()
+        val reason = when {
+            raw.contains("EADDRINUSE", true) ||
+                raw.contains("Address already in use", true) ->
+                "Port $port is already in use by another app."
+            raw.contains("EACCES", true) || raw.contains("Permission denied", true) ->
+                "Android blocked the server from using port $port."
+            raw.contains("did not answer", true) || raw.contains("No response after", true) ->
+                raw
+            raw.isNotEmpty() -> "The server could not start on port $port: $raw"
+            else -> "The server could not start on port $port."
+        }
+        return "$reason Tap Try again. If it fails again, open Settings and choose another port (1024 to 65535)."
+    }
+
     private suspend fun stopRelay() {
         relayMutex.withLock {
             relayBusy = true
+            startAttempt.incrementAndGet()
             val previous = relay
             relay = null
             stopDiscovery()
             try {
                 runCatching { previous?.stop() }
                 StreamHub.connectionRemoved()
-                StreamHub.update {
-                    it.copy(
-                        serverStarting = false,
-                        serverRunning = false,
-                        ip = "",
-                        code = currentCode.get(),
-                        error = null,
-                    )
-                }
+                StreamHub.markDisconnected()
             } finally {
                 relayBusy = false
             }
+        }
+    }
+
+    /** Re-check the Wi-Fi address and confirm the server still answers. Restarts it when needed. */
+    private suspend fun refreshConnection() {
+        val current = relay
+        if (current == null) {
+            restartRelay(currentPort)
+            return
+        }
+        val ip = withTimeoutOrNull(IP_TIMEOUT_MS) {
+            withContext(Dispatchers.IO) { findLocalIpv4() }
+        } ?: ""
+        if (ip.isNotEmpty() && ip != StreamHub.state.value.ip) StreamHub.setIp(ip)
+        if (current.isHealthy()) {
+            if (ip.isEmpty()) StreamHub.setIp("")
+            return
+        }
+        restartRelay(currentPort)
+    }
+
+    private suspend fun refreshIpOnly() {
+        if (relayBusy || relay == null) return
+        val state = StreamHub.state.value
+        if (!state.serverRunning) return
+        val ip = withTimeoutOrNull(IP_TIMEOUT_MS) {
+            withContext(Dispatchers.IO) { findLocalIpv4() }
+        } ?: ""
+        if (ip != state.ip) StreamHub.setIp(ip)
+    }
+
+    private fun registerNetworkCallback() {
+        if (networkCallbackRegistered) return
+        try {
+            val manager = getSystemService(ConnectivityManager::class.java) ?: return
+            manager.registerDefaultNetworkCallback(networkCallback)
+            networkCallbackRegistered = true
+        } catch (_: Throwable) {
+            // The periodic refresh loop still handles Wi-Fi changes.
+        }
+    }
+
+    private fun unregisterNetworkCallback() {
+        if (!networkCallbackRegistered) return
+        networkCallbackRegistered = false
+        runCatching {
+            getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(networkCallback)
         }
     }
 
@@ -276,8 +341,10 @@ class StreamService : Service() {
     }
 
     override fun onDestroy() {
+        unregisterNetworkCallback()
         StreamHub.volumeListener = null
         StreamHub.muteListener = null
+        startAttempt.incrementAndGet()
         stopDiscovery()
         val currentRelay = relay
         relay = null
@@ -288,13 +355,20 @@ class StreamService : Service() {
         player = null
         serviceScope.cancel()
         StreamHub.connectionRemoved()
-        StreamHub.update {
-            it.copy(serverRunning = false, serverStarting = false, ip = "", controllerConnected = false, controllerName = null)
-        }
+        StreamHub.markDisconnected()
         super.onDestroy()
     }
 
     // ---------- Notification ----------
+
+    private fun notificationText(state: UiState): String = when (state.phase) {
+        ServerPhase.INITIALIZING -> "Initializing connection…"
+        ServerPhase.STARTING -> "Starting server on port ${state.port}…"
+        ServerPhase.WAITING -> if (state.code.isBlank()) "Waiting for connection" else "Waiting for connection · Code ${state.code}"
+        ServerPhase.CONNECTED -> "Connected: ${state.controllerName ?: "controller"} · Code ${state.code}"
+        ServerPhase.DISCONNECTED -> "Disconnected · Pairing stopped"
+        ServerPhase.FAILED -> "Connection failed: ${state.error?.take(90) ?: "Check the app"}"
+    }
 
     private fun createNotificationChannel() {
         val manager = getSystemService(NotificationManager::class.java)
@@ -347,44 +421,72 @@ class StreamService : Service() {
     private fun updateNotification(text: String) {
         if (text == lastNotificationText) return
         lastNotificationText = text
-        val manager = getSystemService(NotificationManager::class.java)
-        manager.notify(NOTIFICATION_ID, buildNotification(text))
+        runCatching {
+            val manager = getSystemService(NotificationManager::class.java)
+            manager.notify(NOTIFICATION_ID, buildNotification(text))
+        }
     }
 
     // ---------- Wi-Fi address ----------
 
     private fun findLocalIpv4(): String {
         return try {
-            val interfaces = Collections.list(NetworkInterface.getNetworkInterfaces())
-                .filter { it.isUp && !it.isLoopback }
-                .sortedBy { nif ->
-                    when {
-                        nif.name.startsWith("wlan") -> 0
-                        nif.name.startsWith("eth") -> 1
-                        else -> 2
-                    }
-                }
-            var fallback = ""
-            for (nif in interfaces) {
-                val addresses = Collections.list(nif.inetAddresses)
-                // On Android, Wi-Fi is usually handled by the Wi-Fi stack, not NetworkInterface,
-                // so this list can be empty on some builds. The fallback below covers that case.
-                for (address in addresses) {
-                    if (address is Inet4Address && !address.isLoopbackAddress && !address.isLinkLocalAddress) {
-                        val host = address.hostAddress ?: continue
-                        if (host.startsWith("192.168.") || host.startsWith("10.") || isPrivate172(host)) return host
-                        if (fallback.isEmpty()) fallback = host
-                    }
-                }
-            }
-            if (fallback.isNotEmpty()) return fallback
+            val fromInterfaces = ipv4FromInterfaces()
+            if (fromInterfaces.isNotEmpty()) return fromInterfaces
+            val fromConnectivity = ipv4FromConnectivityManager()
+            if (fromConnectivity.isNotEmpty()) return fromConnectivity
             wifiIpv4() ?: ""
         } catch (_: Throwable) {
             ""
         }
     }
 
-    private fun isPrivate172(host: String): Boolean {
+    private fun ipv4FromInterfaces(): String {
+        val interfaces = Collections.list(NetworkInterface.getNetworkInterfaces())
+            .filter { it.isUp && !it.isLoopback }
+            .sortedBy { nif ->
+                val name = nif.name.lowercase()
+                when {
+                    name.startsWith("wlan") -> 0
+                    name.startsWith("eth") -> 1
+                    name.startsWith("rmnet") || name.startsWith("tun") || name.startsWith("ppp") -> 3
+                    else -> 2
+                }
+            }
+        var fallback = ""
+        for (nif in interfaces) {
+            for (address in Collections.list(nif.inetAddresses)) {
+                if (address is Inet4Address && !address.isLoopbackAddress && !address.isLinkLocalAddress) {
+                    val host = address.hostAddress ?: continue
+                    if (isPrivateIpv4(host)) return host
+                    if (fallback.isEmpty()) fallback = host
+                }
+            }
+        }
+        return fallback
+    }
+
+    private fun ipv4FromConnectivityManager(): String {
+        return try {
+            val manager = getSystemService(ConnectivityManager::class.java) ?: return ""
+            val network = manager.activeNetwork ?: return ""
+            val properties = manager.getLinkProperties(network) ?: return ""
+            var fallback = ""
+            for (linkAddress in properties.linkAddresses) {
+                val address = linkAddress.address as? Inet4Address ?: continue
+                if (address.isLoopbackAddress || address.isLinkLocalAddress) continue
+                val host = address.hostAddress ?: continue
+                if (isPrivateIpv4(host)) return host
+                if (fallback.isEmpty()) fallback = host
+            }
+            fallback
+        } catch (_: Throwable) {
+            ""
+        }
+    }
+
+    private fun isPrivateIpv4(host: String): Boolean {
+        if (host.startsWith("192.168.") || host.startsWith("10.")) return true
         val second = host.split('.').getOrNull(1)?.toIntOrNull() ?: return false
         return host.startsWith("172.") && second in 16..31
     }
@@ -410,6 +512,7 @@ class StreamService : Service() {
     companion object {
         const val ACTION_START = "com.vrmicplayer.app.action.START"
         const val ACTION_STOP = "com.vrmicplayer.app.action.STOP"
+        const val ACTION_REFRESH = "com.vrmicplayer.app.action.REFRESH"
         const val ACTION_NEW_CODE = "com.vrmicplayer.app.action.NEW_CODE"
         const val ACTION_SET_PORT = "com.vrmicplayer.app.action.SET_PORT"
         const val ACTION_DISCONNECT = "com.vrmicplayer.app.action.DISCONNECT"
@@ -425,6 +528,9 @@ class StreamService : Service() {
         private const val KEY_VOLUME = "volume"
         private const val KEY_MUTED = "muted"
         private const val KEY_PADS = "pads"
+        private const val IP_REFRESH_MS = 3_000L
+        private const val IP_TIMEOUT_MS = 2_500L
+        private const val START_WATCHDOG_MS = 12_000L
 
         fun start(context: Context) {
             val intent = Intent(context, StreamService::class.java).setAction(ACTION_START)
@@ -433,6 +539,11 @@ class StreamService : Service() {
 
         fun stop(context: Context) {
             val intent = Intent(context, StreamService::class.java).setAction(ACTION_STOP)
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun refresh(context: Context) {
+            val intent = Intent(context, StreamService::class.java).setAction(ACTION_REFRESH)
             ContextCompat.startForegroundService(context, intent)
         }
 

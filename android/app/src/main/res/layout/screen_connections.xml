@@ -11,14 +11,14 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:paddingStart="22dp"
-        android:paddingTop="6dp"
-        android:paddingEnd="22dp"
-        android:paddingBottom="30dp">
+        android:paddingStart="20dp"
+        android:paddingTop="4dp"
+        android:paddingEnd="20dp"
+        android:paddingBottom="28dp">
 
         <TextView
             style="@style/ScreenTitle"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="Connections" />
 
@@ -26,17 +26,17 @@
             style="@style/ScreenSubtitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="Pair a phone or computer controller on the same Wi-Fi network." />
+            android:layout_marginTop="3dp"
+            android:text="Connect a phone or computer controller on the same Wi-Fi network." />
 
         <!-- Session state -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
+            android:layout_marginTop="14dp"
             android:background="@drawable/bg_panel"
             android:orientation="vertical"
-            android:padding="22dp">
+            android:padding="16dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -49,15 +49,18 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="Pairing session" />
+                    android:text="Connection status" />
 
                 <TextView
                     android:id="@+id/connectionsStatusText"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Waiting for a controller"
+                    android:layout_marginStart="8dp"
+                    android:ellipsize="end"
+                    android:singleLine="true"
+                    android:text="Initializing"
                     android:textColor="@color/accent_light"
-                    android:textSize="13sp"
+                    android:textSize="12sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
@@ -65,26 +68,28 @@
                 android:id="@+id/connectionsDeviceText"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="Waiting for a controller…"
+                android:layout_marginTop="6dp"
+                android:ellipsize="end"
+                android:singleLine="true"
+                android:text="Preparing the server…"
                 android:textColor="@color/text"
-                android:textSize="20sp"
+                android:textSize="19sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/connectionsDeviceDetail"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="5dp"
+                android:layout_marginTop="4dp"
                 android:lineSpacingMultiplier="1.2"
-                android:text="Open the link below in Chrome or Edge on a device on the same Wi-Fi."
+                android:text="The server starts automatically when you open the app."
                 android:textColor="@color/muted"
-                android:textSize="13sp" />
+                android:textSize="12sp" />
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
+                android:layout_marginTop="14dp"
                 android:orientation="horizontal">
 
                 <com.google.android.material.button.MaterialButton
@@ -93,8 +98,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:minHeight="58dp"
-                    android:text="Stop pairing"
+                    android:text="Stop server"
                     app:icon="@drawable/ic_link" />
 
                 <com.google.android.material.button.MaterialButton
@@ -102,9 +106,8 @@
                     style="@style/PillButton"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="10dp"
+                    android:layout_marginStart="8dp"
                     android:layout_weight="1"
-                    android:minHeight="58dp"
                     android:text="Disconnect"
                     app:icon="@drawable/ic_stop" />
             </LinearLayout>
@@ -114,8 +117,10 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
+                android:background="@drawable/bg_panel_warn"
                 android:lineSpacingMultiplier="1.2"
-                android:textColor="#FFD0D8"
+                android:padding="12dp"
+                android:textColor="#F6C9CD"
                 android:textSize="13sp"
                 android:visibility="gone" />
         </LinearLayout>
@@ -124,11 +129,10 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
+            android:layout_marginTop="12dp"
             android:background="@drawable/bg_panel"
-            android:gravity="center_horizontal"
             android:orientation="vertical"
-            android:padding="22dp">
+            android:padding="16dp">
 
             <TextView
                 style="@style/Eyebrow"
@@ -137,26 +141,44 @@
                 android:text="Controller link" />
 
             <TextView
+                style="@style/Eyebrow"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="Connection code" />
+
+            <TextView
                 android:id="@+id/codeText"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
+                android:layout_marginTop="3dp"
+                android:ellipsize="end"
                 android:fontFamily="monospace"
-                android:letterSpacing="0.14"
+                android:letterSpacing="0.12"
+                android:singleLine="true"
                 android:text="------"
                 android:textColor="@color/text"
-                android:textSize="34sp"
+                android:textSize="30sp"
                 android:textStyle="bold" />
+
+            <TextView
+                style="@style/Eyebrow"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="Website address" />
 
             <TextView
                 android:id="@+id/codeUrl"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:textIsSelectable="true"
+                android:layout_marginTop="6dp"
+                android:background="@drawable/bg_input"
                 android:lineSpacingMultiplier="1.2"
-                android:text="Waiting for a Wi-Fi address…"
+                android:padding="12dp"
+                android:text="Starting the server…"
                 android:textColor="@color/accent_light"
+                android:textIsSelectable="true"
                 android:textSize="13sp" />
 
             <com.google.android.material.button.MaterialButton
@@ -164,17 +186,18 @@
                 style="@style/PillButton"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="10dp"
                 android:text="Copy controller link"
                 app:icon="@drawable/ic_copy" />
 
             <FrameLayout
                 android:id="@+id/qrFrame"
-                android:layout_width="210dp"
-                android:layout_height="210dp"
-                android:layout_marginTop="18dp"
+                android:layout_width="190dp"
+                android:layout_height="190dp"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginTop="16dp"
                 android:background="@drawable/bg_panel_soft"
-                android:padding="14dp">
+                android:padding="12dp">
 
                 <ImageView
                     android:id="@+id/qrImageLarge"
@@ -187,19 +210,20 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="8dp"
                 android:gravity="center"
                 android:lineSpacingMultiplier="1.2"
-                android:text="Scan with a phone camera, or open the link in Chrome or Edge on a PC."
+                android:text="Scan with a phone camera, or open the website address in Chrome or Edge on a PC."
                 android:textColor="@color/faint"
-                android:textSize="12sp" />
+                android:textSize="11sp" />
 
             <TextView
                 android:id="@+id/networkText"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="6dp"
                 android:gravity="center"
+                android:lineSpacingMultiplier="1.2"
                 android:text="Server stopped"
                 android:textColor="@color/faint"
                 android:textSize="11sp" />
@@ -209,32 +233,38 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
+            android:layout_marginTop="12dp"
             android:background="@drawable/bg_panel_soft"
             android:orientation="vertical"
-            android:padding="20dp">
+            android:padding="16dp">
 
             <TextView
                 style="@style/Eyebrow"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="On a PC or phone" />
+                android:text="How to connect a PC" />
 
             <TextView
                 style="@style/BodyText"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="1.  Keep this app open on the headset. Connect both devices to the same Wi-Fi.\n\n2.  On a phone, scan the QR code or open the link.\n\n3.  On a PC, open the controller page (for example http://localhost:8765). Open Connection Settings, press Scan Wi-Fi, select this headset, and type the pairing code above. If discovery finds nothing, type the headset address shown above.\n\n4.  If Windows Firewall asks, allow Node.js on private networks."
-                android:textSize="13sp" />
+                android:layout_marginTop="6dp"
+                android:text="1. Keep this app open. Put the PC and the headset on the same Wi-Fi.\n\n2. On the PC, open the website address shown on the Home screen in Chrome or Edge.\n\n3. If the page opens Connection Settings, press Scan Wi-Fi and choose this headset. Or type the headset IP address above.\n\n4. Type the connection code above on the PC page, then press Connect to headset.\n\n5. If Windows Firewall asks, allow Node.js on private networks."
+                android:textSize="12sp" />
 
             <TextView
+                style="@style/Eyebrow"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:lineSpacingMultiplier="1.2"
-                android:text="Tip: the PC page is served by its own relay. It does not control the headset until you connect it in Connection Settings."
-                android:textColor="@color/faint"
+                android:layout_marginTop="12dp"
+                android:text="Different networks" />
+
+            <TextView
+                style="@style/BodyText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="The PC and headset must reach each other over the same local network. If the PC is on another Wi-Fi network, cellular data, or a VPN, direct control will not work. Put both devices on the same Wi-Fi or phone hotspot. For PCVR, Link, Air Link, or USB does not carry this page; use the PC controller's monitor output with a virtual audio cable instead."
                 android:textSize="12sp" />
         </LinearLayout>
     </LinearLayout>

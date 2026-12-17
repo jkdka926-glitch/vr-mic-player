@@ -29,7 +29,7 @@ Embedded (Android) server:
 | --- | --- | --- |
 | `GET` | `/` and `/?code=CODE` | Controller web app |
 | `GET` | `/styles.css`, `/js/*`, `/sounds/*` | Controller assets |
-| `GET` | `/api/health` | `{"ok":true,"service":"vr-mic-player-embedded","protocol":1,"embedded":true,"discoveryPort":41234}` |
+| `GET` | `/api/health` | `{"ok":true,"service":"vr-mic-player-embedded","protocol":1,"embedded":true,"discoveryPort":41234}`. Also used by the headset itself after start as a loopback health check. |
 | `GET` | `/ws?role=controller&code=CODE` | WebSocket upgrade |
 
 Node PC controller host / relay:
@@ -129,6 +129,20 @@ After every `welcome`, the controller sends its current volume, mute, full
 soundboard pad list, and transport status. This makes the headset state correct
 after a reconnect.
 
+## Headset connection phases
+
+The headset UI maps service state to six phases. No phase may remain in a
+starting state without becoming `FAILED` with an error.
+
+| Phase | Meaning | URL shown? |
+| --- | --- | --- |
+| Initializing | Service is created, audio player and prefs load | No |
+| Starting server | Ktor is binding, then a loopback `/api/health` check runs (7 s bind timeout, 2.5 s health limit, 12 s watchdog) | No |
+| Waiting for connection | Server is running; no controller is paired | Yes, only when IP and code are present |
+| Connected | A controller is paired | Yes |
+| Disconnected | Server was stopped by the user | No |
+| Connection failed | Start failed or health check failed; `error` holds the reason | No |
+
 ## Close codes
 
 | Code | Meaning | Controller behavior |
@@ -148,9 +162,11 @@ target. The Android service keeps the same code while it is alive.
    `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (no ambiguous `I`, `O`, `0`, `1`).
 2. It starts the HTTP/WebSocket server on `0.0.0.0:<port>` (default 8765) and
    the UDP discovery responder on 41234.
-3. It shows `http://<headset-wifi-ip>:<port>/?code=<code>` as text and QR. The
-   IP is checked at start and refreshed every 5 seconds; the QR updates when it
-   changes.
+3. It shows `http://<headset-wifi-ip>:<port>/?code=<code>` on Home as a full URL
+   plus QR, IP, port, and code. The IP is checked at start, refreshed every 3
+   seconds, and refreshed on network changes; the QR and URL update when it
+   changes. Home also offers Refresh info, which re-checks the IP and health
+   endpoint and restarts the server if needed.
 4. **Headset-served page:** reads the code from the query string and opens
    `ws://<location.host>/ws?role=controller&code=...`.
    **PC page:** opens Connection Settings. `/api/discover` returns headsets on

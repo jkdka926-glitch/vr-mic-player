@@ -54,19 +54,21 @@ jobs:
         with:
           files: VRMicPlayer-${{ github.ref_name }}.apk
           body: |
-            Automated build of VR Mic Player ${{ github.ref_name }}. Version 1.1.0 adds a redesigned five-screen VR interface, a desktop controller studio with a left sidebar, direct PC-to-headset Connection Settings, and Wi-Fi headset discovery.
+            Automated build of VR Mic Player ${{ github.ref_name }}. Version 1.2.0 adds a reliable connection state machine with a start timeout and health check, a full website URL and refresh control on the headset Home screen, a fixed background-thread discovery responder, improved Wi-Fi IP detection, a refined dark studio theme, and horizontal-text safeguards across the VR UI.
 
             **Install on Meta Quest (SideQuest is not required)**
             1. On the headset, open the Meta Quest Browser and download `VRMicPlayer-${{ github.ref_name }}.apk` from this release.
-            2. Open the headset **Files** app -> **Downloads**, select the APK, choose **Package Installer**, and install. If Package Installer is not offered, use a file manager from the Meta Horizon Store, or use ADB.
+            2. Open the headset **Files** app -> **Downloads**, select the APK, choose **Package Installer**, and install. This updates an older VR Mic Player install in place. If Package Installer is not offered, use a file manager from the Meta Horizon Store, or use ADB.
             3. ADB alternative: enable Developer Mode in the Meta Horizon phone app, connect by USB, accept USB debugging, then run:
                `adb install -r VRMicPlayer-${{ github.ref_name }}.apk`
             4. Open **VR Mic Player** from the App Library (under Unknown Sources).
 
             **Connect a controller**
-            - Phone: scan the QR code on the headset Home screen, or open the shown link in Chrome or Edge on the same Wi-Fi.
-            - PC: run `npm install` and `npm start` in the project folder, open `http://localhost:8765/` in Chrome or Edge, go to **Connection Settings**, press **Scan Wi-Fi** (or enter the headset address), type the 6-character code, and connect.
+            - The server starts automatically when the app opens. Home shows the real state: Initializing, Starting server, Waiting for connection, Connected, Disconnected, or Connection failed.
+            - Home also shows the full website URL, headset IP, port, 6-character code, QR code, Copy link, and Refresh info.
+            - Phone: scan the QR code on Home, or open the shown URL in Chrome or Edge on the same Wi-Fi.
+            - PC: run `npm install` and `npm start` in the project folder, open `http://localhost:8765/` in Chrome or Edge, go to **Connection Settings**, press **Scan Wi-Fi** (or type the headset IP and code from Home), and connect. If the PC and headset are on different networks, put both on the same Wi-Fi or use the PC monitor-only mode with a virtual audio cable for PCVR.
 
-            **Important:** This APK is debug-signed and installs directly on a headset. It is not a Meta Horizon Store submission. Standalone Quest cannot inject app audio into another app's microphone; the APK plays a local monitor. Playing through the speakers is not microphone routing. For PCVR, use the controller's PC monitor output with a virtual audio cable. Read the README and `docs/MICROPHONE_ROUTING.md` for details.
+            **Important:** This APK is debug-signed and installs directly on a headset. It is not a Meta Horizon Store submission. Standalone Quest cannot inject app audio into another app's microphone; the APK plays a local monitor. Playing through the speakers is not microphone routing. For PCVR, use the controller's PC monitor output with a virtual audio cable. Read the README and `docs/MICROPHONE_ROUTING.md` for details. Runtime checks on a physical Quest are listed in `docs/TESTING.md`; the build environment has no headset.
           draft: false
           prerelease: false

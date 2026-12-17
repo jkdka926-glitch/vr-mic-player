@@ -11,14 +11,14 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:paddingStart="22dp"
-        android:paddingTop="6dp"
-        android:paddingEnd="22dp"
-        android:paddingBottom="30dp">
+        android:paddingStart="20dp"
+        android:paddingTop="4dp"
+        android:paddingEnd="20dp"
+        android:paddingBottom="28dp">
 
         <TextView
             style="@style/ScreenTitle"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="Music player" />
 
@@ -26,7 +26,7 @@
             style="@style/ScreenSubtitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
+            android:layout_marginTop="3dp"
             android:text="Control music, playlists and video audio that is playing on the controller." />
 
         <TextView
@@ -35,23 +35,24 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
             android:background="@drawable/bg_panel_warn"
+            android:lineSpacingMultiplier="1.2"
             android:padding="12dp"
             android:text="Connect a controller to use these controls."
-            android:textColor="#FDE5A7"
-            android:textSize="13sp"
+            android:textColor="#F3D9A4"
+            android:textSize="12sp"
             android:visibility="gone" />
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:background="@drawable/bg_hero"
+            android:layout_marginTop="14dp"
+            android:background="@drawable/bg_panel"
             android:orientation="vertical"
-            android:padding="24dp">
+            android:padding="18dp">
 
             <TextView
                 style="@style/Eyebrow"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="Now playing" />
 
@@ -59,70 +60,78 @@
                 android:id="@+id/musicTrackText"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="6dp"
                 android:ellipsize="end"
-                android:lineSpacingMultiplier="1.05"
+                android:lineSpacingMultiplier="1.1"
                 android:maxLines="2"
                 android:text="Nothing playing"
                 android:textColor="@color/text"
-                android:textSize="26sp"
+                android:textSize="23sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/musicMetaText"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
+                android:layout_marginTop="5dp"
+                android:lineSpacingMultiplier="1.2"
                 android:text="Play a track or pad from the controller."
                 android:textColor="@color/text_soft"
-                android:textSize="13sp" />
+                android:textSize="12sp" />
 
             <ProgressBar
                 android:id="@+id/musicProgress"
                 style="?android:attr/progressBarStyleHorizontal"
                 android:layout_width="match_parent"
-                android:layout_height="8dp"
-                android:layout_marginTop="18dp"
+                android:layout_height="6dp"
+                android:layout_marginTop="14dp"
                 android:max="1000"
                 android:progress="0"
-                android:progressBackgroundTint="#2EFFFFFF"
+                android:progressBackgroundTint="#2AFFFFFF"
                 android:progressTint="@color/accent_light" />
 
             <TextView
                 android:id="@+id/musicTimeText"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
+                android:layout_marginTop="5dp"
                 android:fontFamily="monospace"
+                android:singleLine="true"
                 android:text="0:00 / 0:00"
                 android:textColor="@color/faint"
-                android:textSize="12sp" />
+                android:textSize="11sp" />
 
-            <LinearLayout
+            <HorizontalScrollView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:orientation="horizontal">
+                android:layout_marginTop="14dp"
+                android:scrollbars="none">
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/musicPrevButton"
-                    style="@style/PillButton"
-                    android:layout_width="0dp"
+                <LinearLayout
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Previous"
-                    app:icon="@drawable/ic_prev" />
+                    android:orientation="horizontal">
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/musicNextButton"
-                    style="@style/PillButton"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="10dp"
-                    android:layout_weight="1"
-                    android:text="Next"
-                    app:icon="@drawable/ic_next" />
-            </LinearLayout>
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/musicPrevButton"
+                        style="@style/PillButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        android:minWidth="132dp"
+                        android:text="Previous"
+                        app:icon="@drawable/ic_prev" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/musicNextButton"
+                        style="@style/PillButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:minWidth="132dp"
+                        android:text="Next"
+                        app:icon="@drawable/ic_next" />
+                </LinearLayout>
+            </HorizontalScrollView>
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/musicPlayPauseButton"
@@ -133,40 +142,46 @@
                 android:text="Play"
                 app:icon="@drawable/ic_play" />
 
-            <LinearLayout
+            <HorizontalScrollView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:orientation="horizontal">
+                android:scrollbars="none">
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/musicStopButton"
-                    style="@style/PillButton"
-                    android:layout_width="0dp"
+                <LinearLayout
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Stop all"
-                    app:icon="@drawable/ic_stop" />
+                    android:orientation="horizontal">
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/musicLoopButton"
-                    style="@style/PillButton"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="10dp"
-                    android:layout_weight="1"
-                    android:text="Loop off"
-                    app:icon="@drawable/ic_loop" />
-            </LinearLayout>
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/musicStopButton"
+                        style="@style/PillButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        android:minWidth="132dp"
+                        android:text="Stop all"
+                        app:icon="@drawable/ic_stop" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/musicLoopButton"
+                        style="@style/PillButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:minWidth="132dp"
+                        android:text="Loop off"
+                        app:icon="@drawable/ic_loop" />
+                </LinearLayout>
+            </HorizontalScrollView>
         </LinearLayout>
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:background="@drawable/bg_panel"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/bg_panel_soft"
             android:orientation="vertical"
-            android:padding="20dp">
+            android:padding="16dp">
 
             <TextView
                 style="@style/SectionTitle"
@@ -178,9 +193,9 @@
                 style="@style/BodyText"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="6dp"
                 android:text="Uploads, playlists and video audio are managed on the PC controller. Use this screen to play, pause, skip, stop or loop the current track. Each button sends a command to the connected controller, and the audio comes back to the headset."
-                android:textSize="13sp" />
+                android:textSize="12sp" />
         </LinearLayout>
     </LinearLayout>
 </ScrollView>
