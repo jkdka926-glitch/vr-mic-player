@@ -137,11 +137,11 @@ starting state without becoming `FAILED` with an error.
 | Phase | Meaning | URL shown? |
 | --- | --- | --- |
 | Initializing | Service is created, audio player and prefs load | No |
-| Starting server | Ktor is binding, then a loopback `/api/health` check runs (7 s bind timeout, 2.5 s health limit, 12 s watchdog) | No |
+| Starting server | The built-in socket server is binding its port (automatic next-port retry on a busy port, 12 s watchdog) | No |
 | Waiting for connection | Server is running; no controller is paired | Yes, only when IP and code are present |
 | Connected | A controller is paired | Yes |
 | Disconnected | Server was stopped by the user | No |
-| Connection failed | Start failed or health check failed; `error` holds the reason | No |
+| Connection failed | Start failed (for example no free port); `error` holds the reason | No |
 
 ## Close codes
 

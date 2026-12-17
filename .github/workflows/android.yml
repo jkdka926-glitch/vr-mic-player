@@ -54,7 +54,7 @@ jobs:
         with:
           files: VRMicPlayer-${{ github.ref_name }}.apk
           body: |
-            Automated build of VR Mic Player ${{ github.ref_name }}. Version 1.2.0 adds a reliable connection state machine with a start timeout and health check, a full website URL and refresh control on the headset Home screen, a fixed background-thread discovery responder, improved Wi-Fi IP detection, a refined dark studio theme, and horizontal-text safeguards across the VR UI.
+            Automated build of VR Mic Player ${{ github.ref_name }}. Version 1.2.1 fixes the headset server start failure: the embedded server now uses standard Android sockets instead of Ktor, starts as soon as its port binds, and automatically tries the next port when the chosen port is busy. Home still shows the full website URL, headset IP, port, connection code, QR code, and Refresh info.
 
             **Install on Meta Quest (SideQuest is not required)**
             1. On the headset, open the Meta Quest Browser and download `VRMicPlayer-${{ github.ref_name }}.apk` from this release.

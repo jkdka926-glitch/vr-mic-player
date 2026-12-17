@@ -3,12 +3,13 @@
 Play music, sound effects, memes, and video audio from your phone or computer
 through your Meta Quest headset on your local Wi-Fi.
 
-Version **1.2.0** makes the PC-to-headset connection reliable and easy to find.
-The headset server auto-starts with real connection states, a hard start
-timeout, and a health check. The Home screen now shows the full website URL,
-headset IP, port, connection code, QR code, and a Refresh info button. The
-headset and PC interfaces use a cleaner dark studio theme, and pad labels adapt
-so text never stacks vertically.
+Version **1.2.1** fixes the headset server “Failed” state. The embedded server
+now uses plain Android sockets instead of Ktor, so it starts as soon as its
+port binds and has no desktop-only Java API dependency. If the chosen port is
+busy, the app automatically tries the next 9 ports. The Home screen shows the
+full website URL, headset IP, port, connection code, QR code, and a Refresh
+info button. The headset and PC interfaces use a clean dark studio theme, and
+pad labels adapt so text never stacks vertically.
 
 - **Headset app (VR):** a dark, modern Android panel with five screens — Home,
   Soundboard, Music, Connections, and Settings. It has an embedded HTTP +
@@ -45,6 +46,32 @@ Playing sound through the Quest speakers while the game microphone listens does
 
 Full findings, sources, and step-by-step alternatives:
 **[docs/MICROPHONE_ROUTING.md](docs/MICROPHONE_ROUTING.md)**.
+
+## What changed in 1.2.1
+
+### Server start fix
+
+- The embedded server was rebuilt on standard `java.net` sockets: a small HTTP
+  + WebSocket server replaces Ktor 2.3.12. The APK no longer contains Ktor,
+  SLF4J, or calls to desktop-only `java.lang.management` APIs. The debug APK
+  shrank from 19.6 MB to 13.7 MB.
+- Server start now succeeds as soon as the listening socket binds. The old
+  in-app loopback health gate could turn a running server into “Connection
+  failed”; `Refresh info` still checks `/api/health`.
+- If the selected port is busy, the app automatically tries the next 9 ports
+  (for example 8766–8774) and shows the real port it chose.
+- The server keeps the same website, `/api/health`, and `/ws` protocol, with
+  the same pairing codes, close codes (4001, 4002, 4003), JSON messages, and
+  binary PCM packets.
+- Added JVM tests that start the real Kotlin server and check HTTP assets,
+  wrong-code rejection, pairing, ping/pong, audio relay, status, soundboard
+  pads, headset commands, controller replacement, fragmented frames, and close.
+- The real PC page was also checked in headless Edge against the Kotlin server:
+  the wrong code fails, and the correct code connects and shows the dashboard.
+
+**The Android runtime behavior of the server on a Quest is still NOT TESTED
+here** (no headset or emulator). The server code is now plain sockets and
+passed JVM + browser tests.
 
 ## What changed in 1.2.0
 
@@ -190,7 +217,7 @@ Full findings, sources, and step-by-step alternatives:
  Phone controller (same Wi-Fi, served by headset)
  ┌──────────────────────────────┐   HTTP page + QR     ┌─────────────────────────────┐
  │ Phone browser                │ ───────────────────▶ │ Meta Quest (Android app)    │
- │  uploads → Web Audio mix     │   WS JSON + PCM      │  Ktor HTTP + WebSocket      │
+ │  uploads → Web Audio mix     │   WS JSON + PCM      │  Built-in HTTP + WebSocket  │
  │  soundboard + main player    │ ◀─────────────────── │  pairing, PCM receiver      │
  └──────────────────────────────┘                      │  AudioTrack local monitor   │
                                                        └─────────────────────────────┘
@@ -222,7 +249,7 @@ Protocol details: **[docs/PROTOCOL.md](docs/PROTOCOL.md)**.
 
 Use a release APK from the GitHub **Releases** page, or the debug APK built
 from source. Releases are produced by the `Android APK` workflow when a tag such
-as `v1.2.0` is pushed. The release APK is **debug-signed**, which is fine for
+as `v1.2.1` is pushed. The release APK is **debug-signed**, which is fine for
 sideloading but is not a Meta Horizon Store submission.
 
 **SideQuest is not required.**
@@ -245,7 +272,7 @@ Option 2 — with ADB (no SideQuest):
 2. Install Android platform-tools and run:
    ```bash
    adb devices
-   adb install -r VRMicPlayer-v1.2.0.apk
+   adb install -r VRMicPlayer-v1.2.1.apk
    ```
 3. Open **VR Mic Player** from the App Library.
 
@@ -384,14 +411,15 @@ physical Meta Quest, on a real LAN, or in a real multiplayer game.
 | Node tests (`npm test`) | **PASS — 13/13** | 4 protocol tests, 6 relay tests, 3 discovery tests |
 | Browser end-to-end (`npm run test:e2e`) | **PASS — 67 checks** | Main controller flow in headless Microsoft Edge on Windows with real generated media |
 | PC → headset browser test (`tests/e2e-remote.test.js`) | **PASS — 24 checks** | PC page served by one relay connects to a separate headset relay, streams audio, receives headset commands, disconnects and reconnects |
-| Android unit tests (`./gradlew testDebugUnitTest`) | **PASS — 13/13** | 3 pairing/PCM tests + 4 pad/discovery protocol tests + 6 connection state/URL tests |
-| Android debug APK (`./gradlew assembleDebug`) | **PASS — BUILD SUCCESSFUL** | 19,595,860-byte APK; v2 debug signature verified; `com.vrmicplayer.app` 1.2.0 (versionCode 3); compileSdk 35, targetSdk 34, minSdk 29; web assets and 8 WAV pads packaged |
+| Android unit tests (`./gradlew testDebugUnitTest`) | **PASS — 17/17** | 3 pairing/PCM tests + 4 pad/discovery protocol tests + 6 connection state/URL tests + 4 embedded server tests |
+| Kotlin server browser check | **PASS (desktop JVM + Edge)** | The real PC page loaded from the new Kotlin server, rejected a wrong code, connected with the right code, and showed the dashboard |
+| Android debug APK (`./gradlew assembleDebug`) | **PASS — BUILD SUCCESSFUL** | 13,654,879-byte APK; debug-signed; `com.vrmicplayer.app` 1.2.1 (versionCode 4); compileSdk 35, targetSdk 34, minSdk 29; web assets and 8 WAV pads packaged |
 | Android lint (`./gradlew lintDebug`) | **PASS — 0 errors** | 143 non-blocking warnings (hardcoded layout text, unused old resources, dependency updates, style hints) |
 | Virtual headset in browser | **PASS (simulated)** | Relay sink received valid PCM and status; same protocol as the Kotlin server |
-| Web UI visual check | **VIEWED (headless)** | Refreshed desktop Dashboard, Connection Settings, Soundboard, and 390 × 844 mobile Dashboard screenshots were reviewed after the 1.2.0 theme change |
-| Launch of 1.2.0 APK on a real Quest | **NOT TESTED HERE** | No headset or Android emulator here; compiled, signed, packaged, and badging/asset checks passed only |
-| 1.2.0 VR screens on a real headset | **NOT TESTED HERE** | Android layouts compiled and all labels are single-line by design; not viewed on a headset |
-| Real server auto-start, timeout, and Wi-Fi recovery on Quest | **NOT TESTED HERE** | State machine has JVM tests; real service, Ktor server, and `ConnectivityManager` behavior on Horizon OS did not run here |
+| Web UI visual check | **VIEWED (headless)** | Desktop Dashboard, Connection Settings, Soundboard, and 390 × 844 mobile Dashboard screenshots were reviewed for the 1.2.0 theme; the 1.2.1 change only edits the version label |
+| Launch of 1.2.1 APK on a real Quest | **NOT TESTED HERE** | No headset or Android emulator here; compiled, signed, packaged, and badging/asset checks passed only |
+| 1.2.1 VR screens on a real headset | **NOT TESTED HERE** | Android layouts compiled and all labels are single-line by design; not viewed on a headset |
+| Real server auto-start and Wi-Fi recovery on Quest | **NOT TESTED HERE** | The socket server passed JVM tests and a desktop browser test; the real Android service, `ServerSocket`, and `ConnectivityManager` on Horizon OS did not run here |
 | Real headset audio / LAN delay | **NOT TESTED HERE** | No headset on this workspace; no latency number is claimed |
 | PCVR virtual-cable microphone in a game | **NOT TESTED HERE** | Output selector worked in headless Edge; no cable or game used |
 | Standalone game microphone | **NOT SUPPORTED** | Blocked by Horizon OS permissions; see the microphone guide |
@@ -401,7 +429,8 @@ Full evidence and a manual test plan for a real headset:
 
 ### What the Android JVM tests checked
 
-`PairingTest` (3), `VrPadTest` (4), and `StreamHubTest` (6):
+`PairingTest` (3), `VrPadTest` (4), `StreamHubTest` (6), and `RelayServerTest`
+(4):
 
 - pairing code alphabet, normalization, constant-time match
 - PCM packet sizes and big-endian sequence number
@@ -412,6 +441,13 @@ Full evidence and a manual test plan for a real headset:
   Failed, or without Wi-Fi; Failed always clears the starting flag and has an
   error; controller connect/disconnect moves Connected ↔ Waiting; audio warning
   does not replace the server phase
+- **embedded server:** serves `/api/health` and static assets with correct
+  content types and headers, rejects path traversal and non-GET requests,
+  rejects a wrong pairing code with close code 4003, sends the welcome message,
+  pairs a controller, answers ping with pong, relays binary PCM packets, syncs
+  volume/status/soundboard pads, sends headset commands, replaces an old
+  controller with close code 4001, handles fragmented text frames, ping/pong,
+  and a clean close
 
 ### What the browser tests checked
 
@@ -461,9 +497,10 @@ Build-Tools 35.0.0:
 ```
 ./gradlew --no-daemon assembleDebug testDebugUnitTest lintDebug
 BUILD SUCCESSFUL
-PairingTest:   tests="3" failures="0" errors="0"
-VrPadTest:     tests="4" failures="0" errors="0"
-StreamHubTest: tests="6" failures="0" errors="0"
+PairingTest:     tests="3" failures="0" errors="0"
+VrPadTest:       tests="4" failures="0" errors="0"
+StreamHubTest:   tests="6" failures="0" errors="0"
+RelayServerTest: tests="4" failures="0" errors="0"
 ```
 
 Checks on the APK itself:
@@ -471,24 +508,27 @@ Checks on the APK itself:
 - `apksigner verify` passed with APK Signature Scheme v2 and the
   `CN=Android Debug` certificate.
 - `aapt2 dump badging` reports package `com.vrmicplayer.app`, versionName
-  `1.2.0`, versionCode `3`, compileSdk 35, targetSdk 34, minSdk 29, label
+  `1.2.1`, versionCode `4`, compileSdk 35, targetSdk 34, minSdk 29, label
   `VR Mic Player`. Permissions: internet, network/Wi-Fi state, change Wi-Fi
   multicast state (for discovery), foreground service, notifications.
 - The APK contains `assets/index.html`, `styles.css`, all five JavaScript
-  modules, and all eight `sounds/*.wav` pads.
-- The server start path enforces a 7 second bind timeout, a 2.5 second
-  loopback `/api/health` check, and a 12 second state watchdog. Discovery binds
-  its UDP socket on a worker thread, not the Android main thread.
+  modules, and all eight `sounds/*.wav` pads. The APK is 13,654,879 bytes
+  (about 6 MB smaller than 1.2.0 because Ktor and SLF4J were removed).
+- The server now binds a standard `ServerSocket` on a worker thread and starts
+  accepting connections at once. There is no Ktor engine and no desktop-only
+  Java API (`java.lang.management`) in the APK. A 12 second state watchdog still
+  guards the UI. If the selected port is busy, the service tries the next 9
+  ports before it shows an error. Discovery binds its UDP socket on a worker
+  thread, not the Android main thread.
 - Lint result: 0 errors, 143 non-blocking warnings. See
   [docs/TESTING.md](docs/TESTING.md#lint-result).
-- A local copy is at `dist/VRMicPlayer-1.2.0-debug.apk` for sideloading.
+- A local copy is at `dist/VRMicPlayer-1.2.1-debug.apk` for sideloading.
   `dist/` is ignored by git; use GitHub Releases to distribute it.
 
-**The 1.2.0 APK was not launched on a Quest in this workspace.** It compiled and
-packaged, but the real Kotlin server, discovery responder, background service,
-and new screens did not run on Android here. The Android UI was not visually
-reviewed on a headset. The PC website was reviewed with headless browser
-screenshots.
+**The 1.2.1 APK was not launched on a Quest in this workspace.** It compiled
+and packaged, and the socket server passed JVM tests plus a headless Edge
+connection test on the desktop JVM. The real Android server, discovery
+responder, background service, and screens did not run on Android here.
 
 APK output:
 
@@ -525,7 +565,7 @@ cd android
 | Part | Technology |
 | --- | --- |
 | Android | Kotlin 2.0.21, Android Gradle Plugin 8.7.3, compileSdk 35, targetSdk 34, minSdk 29, Material Components 1.12.0, AndroidX Core/AppCompat/Lifecycle, Coroutines 1.9.0 |
-| Embedded server | Ktor 2.3.12 (Core, CIO engine, WebSockets) |
+| Embedded server | Built-in HTTP + WebSocket server on `java.net.ServerSocket` (no external server library) |
 | QR code | ZXing core 3.5.3 |
 | Discovery | UDP broadcast/unicast on port 41234 (Android `DatagramSocket`, Node `node:dgram`) |
 | Controller | Vanilla HTML, CSS, JavaScript modules, Web Audio API, AudioWorklet with ScriptProcessor fallback, IndexedDB, localStorage, WebSocket |
@@ -544,8 +584,8 @@ dispatches, and tags `v*`:
 To publish this release after pushing:
 
 ```bash
-git tag v1.2.0
-git push origin v1.2.0
+git tag v1.2.1
+git push origin v1.2.1
 ```
 
 The workflow needs `contents: write` permission, which is set in the file.
@@ -561,7 +601,7 @@ PC-to-headset) in Chromium on pushes and pull requests.
 │  ├─ app/src/main/java/com/vrmicplayer/app/
 │  │  ├─ MainActivity.kt            Five-screen VR panel, soundboard, music, QR, settings
 │  │  ├─ StreamService.kt           Foreground service, Wi-Fi address refresh, notifications
-│  │  ├─ RelayServer.kt             Embedded Ktor HTTP + WebSocket relay, headset commands
+│  │  ├─ RelayServer.kt             Built-in HTTP + WebSocket server on standard sockets, headset commands
 │  │  ├─ DiscoveryResponder.kt      UDP responder for PC controller discovery
 │  │  ├─ VrPad.kt                   Pad sync codec + discovery reply protocol
 │  │  ├─ PcmPlayer.kt               AudioTrack low-latency monitor
@@ -590,7 +630,7 @@ PC-to-headset) in Chromium on pushes and pull requests.
 
 - **Standalone microphone injection is not possible in a normal Quest APK.**
   This is a platform restriction, not a bug that more code can fix.
-- The 1.2.0 APK is debug-signed. A Play/Horizon Store release would need your
+- The 1.2.1 APK is debug-signed. A Play/Horizon Store release would need your
   own release keystore and store review.
 - The PC and headset must be on the same reachable local network for direct
   control. If they are on different Wi-Fi networks, subnets, or a VPN, use the

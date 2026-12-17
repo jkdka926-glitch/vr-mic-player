@@ -172,9 +172,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun appVersionName(): String = try {
-        packageManager.getPackageInfo(packageName, 0).versionName ?: "1.2.0"
+        packageManager.getPackageInfo(packageName, 0).versionName ?: "1.2.1"
     } catch (_: Throwable) {
-        "1.2.0"
+        "1.2.1"
     }
 
     private fun bindViews() {

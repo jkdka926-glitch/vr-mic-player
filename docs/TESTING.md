@@ -1,6 +1,6 @@
 # Testing
 
-Results from this workspace on 17 December 2026, for version 1.2.0. Checks that
+Results from this workspace on 17 December 2026, for version 1.2.1. Checks that
 could not run on real hardware are marked **NOT RUN**. They are not counted as
 passes.
 
@@ -11,10 +11,11 @@ passes.
 | `npm test` | **PASS — 13 tests, 0 failures** | Node test runner: 4 protocol, 6 relay, 3 discovery tests |
 | `node tests/e2e.test.js` | **PASS — 67 checks** | Headless Microsoft Edge on Windows, generated media, relay as virtual headset sink |
 | `node tests/e2e-remote.test.js` | **PASS — 24 checks** | PC page from one relay connects to a separate headset relay, streams PCM, receives headset commands |
-| `./gradlew testDebugUnitTest` | **PASS — 13 tests, 0 failures** | JUnit XML: PairingTest 3, VrPadTest 4, StreamHubTest 6 |
-| `./gradlew assembleDebug` | **PASS — BUILD SUCCESSFUL** | APK 19,595,860 bytes; package `com.vrmicplayer.app` 1.2.0 (versionCode 3); compileSdk 35, targetSdk 34, minSdk 29 |
-| `apksigner verify` | **PASS** | APK Signature Scheme v2 verified; `CN=Android Debug` |
-| `aapt2 dump badging` | **PASS** | Label `VR Mic Player`; versionName 1.2.0; versionCode 3; expected permissions |
+| `./gradlew testDebugUnitTest` | **PASS — 17 tests, 0 failures** | JUnit XML: PairingTest 3, VrPadTest 4, StreamHubTest 6, RelayServerTest 4 |
+| Kotlin server browser check | **PASS** | Headless Edge loaded the real PC page from the new Kotlin server (desktop JVM), wrong code rejected, correct code connected and showed the dashboard |
+| `./gradlew assembleDebug` | **PASS — BUILD SUCCESSFUL** | APK 13,654,879 bytes; package `com.vrmicplayer.app` 1.2.1 (versionCode 4); compileSdk 35, targetSdk 34, minSdk 29 |
+| APK content check | **PASS** | No `io.ktor` or `java.lang.management` classes in dex; `assets/index.html` shows Version 1.2.1 |
+| `aapt2 dump badging` | **PASS** | Label `VR Mic Player`; versionName 1.2.1; versionCode 4; expected permissions |
 | APK asset check | **PASS** | `assets/index.html`, `styles.css`, `js/app.js`, `js/pcm-worklet.js`, and all 8 `sounds/*.wav` are packaged |
 | `./gradlew lintDebug` | **PASS — 0 errors** | 143 non-blocking warnings; see [lint result](#lint-result) |
 | Web UI visual check | **VIEWED (headless)** | Screenshots of Dashboard, Connection Settings, and Soundboard at 1440 px, plus the 390 × 844 mobile Dashboard, were reviewed after the 1.2.0 theme change |
@@ -38,12 +39,20 @@ at `android/app/build/reports/lint-results-debug.html`.
 
 ### What was fixed for the connection problems
 
-1. **Stuck “Starting” state:** server startup used a single coroutine path with
-   no hard timeout and no health check, and the UI could remain in a starting
-   flag. `RelayServer.start()` now starts Ktor on a dedicated thread with a
-   7 second timeout, then polls `http://127.0.0.1:<port>/api/health` for up to
-   2.5 seconds and requires `"embedded":true`. `StreamService` also runs a
-   12 second watchdog and moves to `FAILED` with a concrete error message.
+0. **“Connection failed” and no website in 1.2.0:** the headset server used
+   Ktor 2.3.12, which has known Android runtime problems and was the main
+   suspect after both the 1.1.0 “Starting forever” state and the 1.2.0 “Failed”
+   state. In 1.2.1 the embedded server is a small built-in HTTP + WebSocket
+   server on `java.net.ServerSocket`. The APK no longer contains Ktor, SLF4J, or
+   any `java.lang.management` call. `RelayServer.start()` now succeeds when the
+   socket binds, and `StreamService` automatically tries the next 9 ports when
+   the chosen port is busy. The old loopback health check could turn a running
+   server into “Failed”; `Refresh info` still checks `/api/health` (with
+   `Proxy.NO_PROXY`).
+1. **Stuck “Starting” state (fixed in 1.2.0):** server startup used a single
+   coroutine path with no hard timeout, and the UI could remain in a starting
+   flag. `StreamService` now has a 12 second watchdog that moves to `FAILED`
+   with a concrete error message.
 2. **Discovery could not work on a real device:** `DiscoveryResponder.start()`
    bound its `DatagramSocket` on the Android main thread. Android throws
    `NetworkOnMainThreadException` for that, and the exception was swallowed.
@@ -133,8 +142,11 @@ PC-to-headset test (`tests/e2e-remote.test.js`, 24 checks):
 - no uncaught page errors
 
 The Node relays and the Android relay share the wire protocol; the Node relay is
-the virtual headset in browser tests. Audio is checked as PCM packets, not heard
-through a speaker. The Kotlin relay did not run in these tests.
+the virtual headset in the main browser E2E tests. Audio is checked as PCM
+packets, not heard through a speaker. In 1.2.1 the Kotlin server itself also
+passed 4 JVM protocol tests and a headless Edge connection test on the desktop
+JVM (real PC page served by the Kotlin server, wrong code rejected, right code
+connected, dashboard shown).
 
 ## Not run on real hardware
 
@@ -143,8 +155,8 @@ multiplayer game in this workspace. These checks are **NOT RUN**:
 
 | Requirement | Status | Why / what was checked instead |
 | --- | --- | --- |
-| VR application launches (1.2.0) | **NOT RUN** | No headset or emulator. Compile, resources, manifest, signature, and APK packaging passed. |
-| Service auto-starts the server on app open | **NOT RUN** | Kotlin compiled; state machine tested on JVM. Service, Ktor start, and Android permissions did not run on a device. |
+| VR application launches (1.2.1) | **NOT RUN** | No headset or emulator. Compile, resources, manifest, and APK packaging passed. |
+| Service auto-starts the server on app open | **NOT RUN** | Kotlin compiled; socket server and state machine tested on JVM. Service, Android `ServerSocket`, and permissions did not run on a device. |
 | Server start timeout/health check on Horizon OS | **NOT RUN** | Logic compiled; not exercised on Android. |
 | Real IP appears on Home | **NOT RUN** | IP detection compiled; real Wi-Fi interfaces / ConnectivityManager not executed here. |
 | QR code opens the exact website URL | **NOT RUN** | QR generation existed and compiled; not scanned from a real screen. URL logic tested on JVM. |
@@ -156,19 +168,19 @@ multiplayer game in this workspace. These checks are **NOT RUN**:
 | PC page connects to the VR APK | **NOT RUN** | The exact page → separate WebSocket target flow passed with two Node relays. The Android server did not run here. |
 | Audio streams with low delay on a LAN | **NOT RUN** | No headset and no LAN path measured. No latency number is claimed. |
 | Volume, mute, disconnect, reconnect on real devices | **NOT RUN** | Protocol behavior passed with relays; real Wi-Fi loss and Android UI clicks were not tested. |
-| 1.2.0 APK on a Quest | **NOT RUN** | A local debug copy is built at `dist/VRMicPlayer-1.2.0-debug.apk`; install and launch were not possible here. |
+| 1.2.1 APK on a Quest | **NOT RUN** | A local debug copy is built at `dist/VRMicPlayer-1.2.1-debug.apk`; install and launch were not possible here. |
 | PCVR virtual-cable microphone in a real game | **NOT RUN** | Output selector worked in headless Edge. No virtual cable or game was available. |
 | Microphone routing in a real multiplayer game (standalone) | **NOT SUPPORTED / NOT RUN** | Blocked by Horizon OS. See [MICROPHONE_ROUTING.md](MICROPHONE_ROUTING.md). |
 
 ## Manual test plan for a real Quest
 
-Use this list after installing `VRMicPlayer-v1.2.0.apk` from the release or
-`dist/VRMicPlayer-1.2.0-debug.apk`. Mark a step only after you see or hear the
+Use this list after installing `VRMicPlayer-v1.2.1.apk` from the release or
+`dist/VRMicPlayer-1.2.1-debug.apk`. Mark a step only after you see or hear the
 result.
 
 ### A. Launch, auto-start, and connection information
 
-- [ ] Install the 1.2.0 APK over the old version (see README update steps).
+- [ ] Install the 1.2.1 APK over the old version (see README update steps).
 - [ ] Open **VR Mic Player**. The new graphite UI opens on Home.
 - [ ] Watch the status: **Initializing** → **Starting server** → **Waiting for
       connection**. It must reach a final state within a few seconds. If it
@@ -186,7 +198,7 @@ result.
 - [ ] Turn off Wi-Fi on the Quest. Within a few seconds Home shows **Waiting for
       connection** with “No Wi-Fi address”; no stale URL is shown. Turn Wi-Fi
       back on and tap **Refresh info**; the real URL returns.
-- [ ] Open **Settings**, read the version (`1.2.0`), and check the port field.
+- [ ] Open **Settings**, read the version (`1.2.1`), and check the port field.
       Change the port to another value (for example 8766), tap **Apply port**;
       Home updates to the new port and the server restarts. Change it back to
       8765.

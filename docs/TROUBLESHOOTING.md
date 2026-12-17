@@ -7,11 +7,11 @@ The VR app now always shows one of six real states on Home:
 | State | Meaning | What to do |
 | --- | --- | --- |
 | **Initializing** | The app is starting its background service and audio player. | Wait a moment. |
-| **Starting server** | The local web server is binding its port and running a health check. | Wait up to about 10 seconds. |
+| **Starting server** | The local web server is binding its port. | Wait a few seconds; it reaches Waiting for connection with the URL. |
 | **Waiting for connection** | The server is running. No controller is connected yet. | Open the website URL or scan the QR code. If IP says “Not connected”, connect Wi-Fi and tap **Refresh info**. |
 | **Connected** | A phone or PC controller is paired and sending audio. | Use the controller. |
 | **Disconnected** | You stopped the server, or it was stopped. | Tap **Start server**. |
-| **Connection failed** | The server could not start, or the health check failed. | Read the error card. Tap **Try again**. If the port is busy, open **Settings** and choose another port. |
+| **Connection failed** | The server could not start, for example no free port was found. | Read the error card. Tap **Try again**. If the port is busy, open **Settings** and choose another port. |
 
 If “Starting server” failed, the error card names the reason, for example:
 “Port 8765 is already in use by another app.” or “The server did not finish
@@ -48,13 +48,16 @@ error.
 ## Home shows “Connection failed”
 
 - Read the error text. It tells you which port failed and why.
-- **Port already in use:** open **Settings**, enter another port from 1024 to
-  65535 (for example 8766), tap **Apply port**, then return to Home. The new
-  URL and QR update.
+- **Port already in use:** version 1.2.1 automatically tries the next 9 ports
+  (8766–8774 by default) and shows the real port it chose. If all of them are
+  busy, open **Settings**, enter another port from 1024 to 65535, tap **Apply
+  port**, then return to Home. The new URL and QR update.
 - **Android blocked the port:** choose a port above 1024, ideally 8765–8790.
-- **Server did not answer the health check / did not start in time:** tap
-  **Try again**. If it repeats, change the port in Settings and check that
-  VPN or private-DNS apps are not blocking local connections.
+- **Server did not start in time:** tap **Try again**. If it repeats, change the
+  port in Settings and check that VPN or private-DNS apps are not blocking
+  local connections.
+- Version 1.2.1 replaces the old Ktor server with a small built-in socket
+  server. If 1.2.0 showed “Failed” with no website, install 1.2.1 and try again.
 - **Audio warning: …**: the server still runs; the message means the headset
   audio output could not start (for example another app holds the audio
   device). Close other audio apps and reopen VR Mic Player.

@@ -197,44 +197,68 @@ class StreamService : Service() {
                 StreamHub.markStarting(port, currentCode.get())
                 val pcmPlayer = player ?: throw IllegalStateException("The audio player is not ready.")
 
-                val newRelay = RelayServer(
-                    context = applicationContext,
-                    player = pcmPlayer,
-                    port = port,
-                    initialCode = currentCode.get(),
-                    deviceName = deviceName,
-                    onPadsChanged = { pads ->
-                        prefs.edit().putString(KEY_PADS, PadCodec.encodePads(pads)).apply()
-                    },
-                )
+                val assets = applicationContext.assets
+                val assetLoader = { path: String ->
+                    runCatching { assets.open(path).use { it.readBytes() } }.getOrNull()
+                }
+                // If the chosen port is busy, try the next 9 ports so one busy port cannot block the app.
+                var newRelay: RelayServer? = null
+                var activePort = port
+                var lastError: Throwable? = null
+                val lastCandidate = minOf(port + 9, 65535)
+                for (candidate in port..lastCandidate) {
+                    val attemptRelay = RelayServer(
+                        port = candidate,
+                        assetLoader = assetLoader,
+                        onAudioFrame = { packet -> pcmPlayer.submit(packet) },
+                        initialCode = currentCode.get(),
+                        deviceName = deviceName,
+                        onPadsChanged = { pads ->
+                            prefs.edit().putString(KEY_PADS, PadCodec.encodePads(pads)).apply()
+                        },
+                    )
+                    try {
+                        attemptRelay.start()
+                        newRelay = attemptRelay
+                        activePort = candidate
+                        break
+                    } catch (error: Throwable) {
+                        lastError = error
+                        if (!isPortBusy(error) || candidate == lastCandidate) throw error
+                    }
+                }
+                val started = newRelay ?: throw (lastError ?: IllegalStateException("Port $port is not available."))
                 try {
-                    newRelay.start()
                     if (startAttempt.get() != attempt) {
-                        runCatching { newRelay.stop() }
+                        runCatching { started.stop() }
                         return@withLock
                     }
-                    relay = newRelay
+                    if (activePort != port) {
+                        currentPort = activePort
+                        prefs.edit().putInt(KEY_PORT, activePort).apply()
+                    }
+                    relay = started
                     startDiscovery()
                     val ip = withTimeoutOrNull(IP_TIMEOUT_MS) {
                         withContext(Dispatchers.IO) { findLocalIpv4() }
                     } ?: ""
                     if (startAttempt.get() != attempt) {
-                        if (relay === newRelay) relay = null
+                        if (relay === started) relay = null
                         stopDiscovery()
-                        runCatching { newRelay.stop() }
+                        runCatching { started.stop() }
                         return@withLock
                     }
-                    StreamHub.markWaiting(ip = ip, port = port, code = newRelay.code)
+                    StreamHub.markWaiting(ip = ip, port = activePort, code = started.code)
                 } catch (cancelled: CancellationException) {
                     if (relay === newRelay) relay = null
                     stopDiscovery()
                     runCatching { newRelay.stop() }
                     throw cancelled
                 } catch (error: Throwable) {
-                    if (relay === newRelay) relay = null
+                    if (relay === started) relay = null
                     stopDiscovery()
-                    runCatching { newRelay.stop() }
-                    StreamHub.markFailed(serverErrorMessage(port, error))
+                    runCatching { started.stop() }
+                    StreamHub.markFailed(serverErrorMessage(activePort, error))
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -244,6 +268,11 @@ class StreamService : Service() {
                 relayBusy = false
             }
         }
+    }
+
+    private fun isPortBusy(error: Throwable): Boolean {
+        val raw = error.message?.trim().orEmpty()
+        return raw.contains("EADDRINUSE", true) || raw.contains("Address already in use", true)
     }
 
     private fun serverErrorMessage(port: Int, error: Throwable): String {
