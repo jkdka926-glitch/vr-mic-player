@@ -1,4 +1,4 @@
-/* VR Mic Player — controller studio (v1.2.1) */
+/* VR Mic Player — controller studio (v1.2.2) */
 :root {
   --bg: #0b0d11;
   --bg-soft: #0f1218;
@@ -363,6 +363,7 @@ input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 5px 
 .pad:active { transform: scale(0.955); }
 .pad-emoji { font-size: 36px; line-height: 1; filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.3)); }
 .pad-label { font-size: 14px; font-weight: 700; line-height: 1.25; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.3); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.pad-key { position: absolute; top: 6px; left: 6px; min-width: 20px; height: 20px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; background: rgba(0, 0, 0, 0.34); border: 1px solid rgba(255, 255, 255, 0.22); font-size: 11px; font-weight: 700; line-height: 1; }
 .pad.is-missing { opacity: 0.55; filter: saturate(0.5); }
 .pad.is-playing { animation: padPop 0.34s ease; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.45); }
 @keyframes padPop { 0% { transform: scale(0.95); } 55% { transform: scale(1.035); } 100% { transform: scale(1); } }

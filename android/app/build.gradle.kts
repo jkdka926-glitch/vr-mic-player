@@ -11,8 +11,8 @@ android {
         applicationId = "com.vrmicplayer.app"
         minSdk = 29
         targetSdk = 34
-        versionCode = 4
-        versionName = "1.2.1"
+        versionCode = 5
+        versionName = "1.2.2"
     }
 
     buildTypes {

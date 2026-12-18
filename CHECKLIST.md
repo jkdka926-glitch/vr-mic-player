@@ -1,6 +1,17 @@
 # Build checklist
 
-Live status of the VR Mic Player project, version 1.2.1.
+Live status of the VR Mic Player project, version 1.2.2.
+
+## 1.2.2 keyboard shortcuts
+
+- [x] Add `PadKeybinds` mapping: keys 1–9 play pads 1–9, key 0 plays pad 10 (top row and numeric keypad)
+- [x] Headset: `MainActivity.dispatchKeyEvent` sends `trigger_pad` for the bound pad; ignored for key repeats, Ctrl/Alt/Meta, and while a text field has focus
+- [x] PC controller page: keys 1–9 and 0 play the first ten pads; ignored while typing, while a dialog or routing guide is open, and in Edit pads mode
+- [x] Key badges on headset pads and PC Soundboard / quick pads; hint text names the keys
+- [x] Add a `PadKeybinds` JVM test (VrPadTest now 5 tests)
+- [x] Check the PC keybind in headless Edge: keys shown 1–8, key 1 produced PCM audio, typing in an input did not play a pad
+- [x] Bump app to 1.2.2 (versionCode 5); update README, testing, troubleshooting, checklist, and release notes
+- [ ] Test headset keybinds with a physical or Bluetooth keyboard on a real Quest
 
 ## 1.2.1 server start fix
 
@@ -29,16 +40,18 @@ Live status of the VR Mic Player project, version 1.2.1.
 ## Automated checks
 
 - [x] `npm test` — 13/13 pass (protocol, relay, discovery)
-- [x] Android JVM unit tests — 17/17 pass (PairingTest 3, VrPadTest 4, StreamHubTest 6, RelayServerTest 4)
+- [x] Android JVM unit tests — 18/18 pass (PairingTest 3, VrPadTest 5, StreamHubTest 6, RelayServerTest 4)
 - [x] Headless Edge + Kotlin server check — wrong code rejected, correct code connected, dashboard shown
-- [x] `./gradlew assembleDebug` — BUILD SUCCESSFUL; APK 13,654,879 bytes; version 1.2.1 (versionCode 4)
-- [x] `./gradlew lintDebug` — BUILD SUCCESSFUL, 0 errors (143 non-blocking warnings)
+- [x] `./gradlew assembleDebug` — BUILD SUCCESSFUL; APK 13,648,564 bytes; version 1.2.2 (versionCode 5)
+- [x] `./gradlew lintDebug` — BUILD SUCCESSFUL, 0 errors (non-blocking warnings only)
 - [x] APK asset check: web assets and 8 WAV pads packaged; no Ktor or `ManagementFactory` classes in the dex
-- [x] Main browser E2E (67 checks) and PC → separate headset E2E (24 checks) passed in 1.2.0; web app code is unchanged except the version label
+- [x] Main browser E2E (67 checks) and PC → separate headset E2E (24 checks) passed, re-run for 1.2.2
+- [x] Headless Edge keybind check — key badges 1–8 on quick pads; key 1 streamed PCM (peak 10866/32767); typing 2 in an input did not play a pad; no page errors
 
 ## Hardware checks (not available in this workspace)
 
-- [ ] Install and launch the 1.2.1 APK on a real Quest
+- [ ] Install and launch the 1.2.2 APK on a real Quest
+- [ ] Connect a physical or Bluetooth keyboard to the Quest, open VR Mic Player, and press 1–9 and 0 on the Soundboard screen; confirm the matching pad plays
 - [ ] Confirm auto-start reaches Waiting for connection and shows the website URL (no “Failed” state)
 - [ ] Open the displayed URL on a PC on the same Wi-Fi and connect with the pairing code
 - [ ] View Home, Soundboard, Music, Connections, Settings on a real headset and confirm no vertical text
@@ -57,12 +70,13 @@ Live status of the VR Mic Player project, version 1.2.1.
   feature that is claimed to work.
 - Unrun hardware checks are listed in `docs/TESTING.md`. They are not counted as
   passes.
-- The APK is debug-signed. Pushing the `v1.2.1` tag builds it again in GitHub
+- The APK is debug-signed. Pushing the `v1.2.2` tag builds it again in GitHub
   Actions and attaches it to a GitHub Release.
 
 ## Last updated
 
-Version 1.2.1: replaced Ktor with a built-in socket HTTP/WebSocket server,
-removed desktop-only Java API usage, automatic port fallback, new RelayServerTest
-tests, desktop browser check against the Kotlin server, Android build/lint, and
-docs. Hardware checks remain unrun in this workspace.
+Version 1.2.2: added keyboard shortcuts (1–9, 0) for the first ten pads on the
+headset app and the PC controller page, key badges on bound pads, a PadKeybinds
+JVM test, a headless Edge keybind check, and docs. Android tests 18/18, Node
+tests 13/13, browser E2E 67 + 24 passed. Headset hardware key events remain
+untested in this workspace.

@@ -16,6 +16,7 @@ import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
@@ -171,10 +172,39 @@ class MainActivity : AppCompatActivity() {
         StreamService.start(this)
     }
 
+    /** Physical keyboard on the headset: keys 1-9 and 0 play the first 10 pads. */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
+            !event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed
+        ) {
+            val slot = PadKeybinds.slotForKey(event.keyCode)
+            if (slot != null && currentFocus !is EditText) {
+                if (triggerPadSlot(slot)) return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun triggerPadSlot(slot: Int): Boolean {
+        val state = StreamHub.state.value
+        val pad = state.pads.getOrNull(slot) ?: return false
+        if (!state.controllerConnected) {
+            toast("Connect a controller first.")
+            return true
+        }
+        if (pad.kind == "missing") {
+            toast("\"${pad.label}\" has no sound. Fix it on the controller.")
+            return true
+        }
+        StreamService.sendCommand(this, "trigger_pad", padId = pad.id)
+        toast("Playing \"${pad.label}\"")
+        return true
+    }
+
     private fun appVersionName(): String = try {
-        packageManager.getPackageInfo(packageName, 0).versionName ?: "1.2.1"
+        packageManager.getPackageInfo(packageName, 0).versionName ?: "1.2.2"
     } catch (_: Throwable) {
-        "1.2.1"
+        "1.2.2"
     }
 
     private fun bindViews() {
@@ -716,7 +746,7 @@ class MainActivity : AppCompatActivity() {
         lastPadSignature = signature
 
         vrPadHint.text = if (state.controllerConnected) {
-            "Pads come from the connected controller. Tap to play. Long-press to add or remove a favorite."
+            "Tap a pad to play. Long-press to favorite. Keys 1–9 and 0 play the first ten pads."
         } else {
             "Connect a controller to play pads. You can still favorite pads while offline."
         }
@@ -772,7 +802,8 @@ class MainActivity : AppCompatActivity() {
                 }
                 vrPadGrid.addView(row)
             }
-            row?.addView(createPadView(pad, state.controllerConnected))
+            val slot = state.pads.indexOfFirst { it.id == pad.id }
+            row?.addView(createPadView(pad, state.controllerConnected, PadKeybinds.labelForSlot(slot)))
         }
         // Fill the last row so columns keep equal widths.
         val remainder = filtered.size % columns
@@ -788,7 +819,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun createPadView(pad: VrPad, connected: Boolean): View {
+    private fun createPadView(pad: VrPad, connected: Boolean, keyLabel: String? = null): View {
         val padView = FrameLayout(this)
         val lp = LinearLayout.LayoutParams(0, dp(110), 1f)
         lp.setMargins(dp(4), dp(4), dp(4), dp(4))
@@ -800,7 +831,7 @@ class MainActivity : AppCompatActivity() {
         }
         padView.isClickable = true
         padView.isFocusable = true
-        padView.contentDescription = "Play pad: ${pad.label}"
+        padView.contentDescription = if (keyLabel != null) "Play pad: ${pad.label}, key $keyLabel" else "Play pad: ${pad.label}"
         padView.alpha = if (connected) 1f else 0.55f
 
         val inner = LinearLayout(this).apply {
@@ -850,6 +881,26 @@ class MainActivity : AppCompatActivity() {
                 ).apply { setMargins(0, dp(7), dp(8), 0) }
             }
             padView.addView(star)
+        }
+
+        if (keyLabel != null) {
+            val keyBadge = TextView(this).apply {
+                text = keyLabel
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    setColor(Color.argb(92, 0, 0, 0))
+                    cornerRadius = dp(6).toFloat()
+                    setStroke(dp(1), Color.argb(64, 255, 255, 255))
+                }
+                layoutParams = FrameLayout.LayoutParams(dp(24), dp(24), Gravity.TOP or Gravity.START).apply {
+                    setMargins(dp(6), dp(6), 0, 0)
+                }
+            }
+            padView.addView(keyBadge)
         }
 
         if (pad.kind == "missing") padView.alpha = 0.48f

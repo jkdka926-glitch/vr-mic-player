@@ -54,7 +54,7 @@ jobs:
         with:
           files: VRMicPlayer-${{ github.ref_name }}.apk
           body: |
-            Automated build of VR Mic Player ${{ github.ref_name }}. Version 1.2.1 fixes the headset server start failure: the embedded server now uses standard Android sockets instead of Ktor, starts as soon as its port binds, and automatically tries the next port when the chosen port is busy. Home still shows the full website URL, headset IP, port, connection code, QR code, and Refresh info.
+            Automated build of VR Mic Player ${{ github.ref_name }}. Version 1.2.2 adds keyboard shortcuts: with a physical or Bluetooth keyboard on the headset, keys 1–9 and 0 play the first ten soundboard pads while VR Mic Player is open. On the PC controller page, keys 1–9 and 0 play those pads while you are not typing. Each pad shows a small key badge. Version 1.2.1 fixed the headset server start failure: the embedded server uses standard Android sockets instead of Ktor, starts as soon as its port binds, and automatically tries the next port when the chosen port is busy. Home shows the full website URL, headset IP, port, connection code, QR code, and Refresh info.
 
             **Install on Meta Quest (SideQuest is not required)**
             1. On the headset, open the Meta Quest Browser and download `VRMicPlayer-${{ github.ref_name }}.apk` from this release.

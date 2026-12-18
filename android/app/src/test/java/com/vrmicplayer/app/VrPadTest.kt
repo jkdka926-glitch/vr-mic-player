@@ -55,6 +55,22 @@ class VrPadTest {
     }
 
     @Test
+    fun padKeybindsMapDigitsAndNumpadToTenSlots() {
+        assertEquals(0, PadKeybinds.slotForKey(8))
+        assertEquals(8, PadKeybinds.slotForKey(16))
+        assertEquals(9, PadKeybinds.slotForKey(7))
+        assertEquals(0, PadKeybinds.slotForKey(145))
+        assertEquals(8, PadKeybinds.slotForKey(153))
+        assertEquals(9, PadKeybinds.slotForKey(144))
+        assertNull(PadKeybinds.slotForKey(29))
+        assertNull(PadKeybinds.slotForKey(66))
+        assertEquals("1", PadKeybinds.labelForSlot(0))
+        assertEquals("0", PadKeybinds.labelForSlot(9))
+        assertNull(PadKeybinds.labelForSlot(10))
+        assertNull(PadKeybinds.labelForSlot(-1))
+    }
+
+    @Test
     fun parserCapsTheNumberOfPads() {
         val array = JSONArray()
         repeat(80) { index -> array.put(org.json.JSONObject().put("id", "p$index").put("label", "Pad $index")) }

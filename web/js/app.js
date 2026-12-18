@@ -45,6 +45,9 @@ const BUILTIN_SOUNDS = [
   { file: 'victory.wav', label: 'Victory', emoji: '🏆' },
 ];
 
+// Keyboard shortcuts for the first 10 pads: keys 1-9, then 0.
+const PAD_KEY_LABELS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
+
 function defaultPads() {
   return BUILTIN_SOUNDS.map((sound, index) => ({
     id: `builtin-${sound.file.replace('.wav', '')}`,
@@ -1305,14 +1308,17 @@ function resolvePadSource(pad) {
 }
 
 function renderPads() {
-  const nodes = state.pads.map((pad) => {
+  const nodes = state.pads.map((pad, index) => {
     const missing = !resolvePadSource(pad);
+    const key = PAD_KEY_LABELS[index];
+    const keyHint = key ? ` (key ${key})` : '';
     const button = el('button', {
       type: 'button',
       className: `pad pad--c${Math.abs(Number(pad.color) || 0) % 8}${missing ? ' is-missing' : ''}`,
       dataset: { padId: pad.id },
-      attrs: { 'aria-label': `${state.editingPads ? 'Edit' : 'Play'} pad: ${pad.label}`, title: missing ? 'No sound assigned. Use Edit pads to fix it.' : pad.label },
+      attrs: { 'aria-label': `${state.editingPads ? 'Edit' : 'Play'} pad: ${pad.label}${keyHint}`, title: missing ? 'No sound assigned. Use Edit pads to fix it.' : `${pad.label}${keyHint}` },
     });
+    if (key) button.append(el('span', { className: 'pad-key', text: key, attrs: { 'aria-hidden': 'true' } }));
     button.append(
       el('span', { className: 'pad-emoji', text: pad.emoji || '✨', attrs: { 'aria-hidden': 'true' } }),
       el('span', { className: 'pad-label', text: pad.label }),
@@ -1327,21 +1333,23 @@ function renderPads() {
   dom.resetPadsBtn.hidden = !state.editingPads;
   dom.padHint.innerHTML = state.editingPads
     ? 'Tap a pad to change its label, icon, color or sound. Use <strong>+ Add pad</strong> for a new one, then tap <strong>Done</strong>.'
-    : 'Tap a pad to play it on the headset and monitor. Use <strong>Edit pads</strong> to rename pads, pick a color, choose an icon, or assign your own uploads.';
+    : 'Tap a pad to play it on the headset and monitor. Press keys <strong>1–9</strong> and <strong>0</strong> to play the first ten pads. Use <strong>Edit pads</strong> to rename pads, pick a color, choose an icon, or assign your own uploads.';
   renderQuickPads();
   sendSoundboard();
 }
 
 function renderQuickPads() {
   const pads = state.pads.slice(0, 8);
-  const nodes = pads.map((pad) => {
+  const nodes = pads.map((pad, index) => {
     const missing = !resolvePadSource(pad);
+    const key = PAD_KEY_LABELS[index];
     const button = el('button', {
       type: 'button',
       className: `pad pad--c${Math.abs(Number(pad.color) || 0) % 8}${missing ? ' is-missing' : ''}`,
       dataset: { padId: pad.id },
-      attrs: { 'aria-label': `Play pad: ${pad.label}`, title: missing ? 'No sound assigned.' : pad.label },
+      attrs: { 'aria-label': `Play pad: ${pad.label}${key ? ` (key ${key})` : ''}`, title: missing ? 'No sound assigned.' : `${pad.label}${key ? ` (key ${key})` : ''}` },
     });
+    if (key) button.append(el('span', { className: 'pad-key', text: key, attrs: { 'aria-hidden': 'true' } }));
     button.append(
       el('span', { className: 'pad-emoji', text: pad.emoji || '✨', attrs: { 'aria-hidden': 'true' } }),
       el('span', { className: 'pad-label', text: pad.label }),
@@ -2011,6 +2019,19 @@ function bindEvents() {
   });
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && !dom.routingModal.hidden && !dom.padDialog.open) closeRouting();
+
+    // Number keys play the first ten pads, except while typing or editing.
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const target = event.target;
+    const tag = target && target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (target && target.isContentEditable)) return;
+    if (!dom.routingModal.hidden || dom.padDialog.open || state.editingPads) return;
+    if (event.key.length !== 1) return;
+    const slot = PAD_KEY_LABELS.indexOf(event.key);
+    const pad = slot >= 0 ? state.pads[slot] : null;
+    if (!pad) return;
+    event.preventDefault();
+    playPad(pad.id);
   });
 
   // Connection recovery

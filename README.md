@@ -3,13 +3,19 @@
 Play music, sound effects, memes, and video audio from your phone or computer
 through your Meta Quest headset on your local Wi-Fi.
 
-Version **1.2.1** fixes the headset server “Failed” state. The embedded server
-now uses plain Android sockets instead of Ktor, so it starts as soon as its
-port binds and has no desktop-only Java API dependency. If the chosen port is
-busy, the app automatically tries the next 9 ports. The Home screen shows the
-full website URL, headset IP, port, connection code, QR code, and a Refresh
-info button. The headset and PC interfaces use a clean dark studio theme, and
-pad labels adapt so text never stacks vertically.
+Version **1.2.2** adds keyboard shortcuts. With a physical or Bluetooth
+keyboard connected to the headset, keys **1–9** and **0** play the first ten
+soundboard pads while VR Mic Player is open. On the PC controller page, the
+same number keys play those pads when you are not typing in a field. Each
+bound pad shows a small key badge.
+
+Version **1.2.1** fixed the headset server “Failed” state. The embedded server
+uses plain Android sockets instead of Ktor, so it starts as soon as its port
+binds and has no desktop-only Java API dependency. If the chosen port is busy,
+the app automatically tries the next 9 ports. The Home screen shows the full
+website URL, headset IP, port, connection code, QR code, and a Refresh info
+button. The headset and PC interfaces use a clean dark studio theme, and pad
+labels adapt so text never stacks vertically.
 
 - **Headset app (VR):** a dark, modern Android panel with five screens — Home,
   Soundboard, Music, Connections, and Settings. It has an embedded HTTP +
@@ -46,6 +52,25 @@ Playing sound through the Quest speakers while the game microphone listens does
 
 Full findings, sources, and step-by-step alternatives:
 **[docs/MICROPHONE_ROUTING.md](docs/MICROPHONE_ROUTING.md)**.
+
+## What changed in 1.2.2
+
+### Keyboard shortcuts
+
+- **Headset:** while VR Mic Player is the active window, keys **1–9** play pads
+  1–9 and key **0** plays pad 10 (top-row digits or numeric keypad). This uses a
+  physical keyboard connected to the Quest by USB or Bluetooth, or the keyboard
+  on a PC when the app is shown there. Key presses are ignored while a text
+  field (search or port) has focus.
+- **PC controller page:** keys **1–9** and **0** play the first ten pads. Key
+  presses are ignored while typing in an input, while the routing guide or pad
+  editor is open, or while **Edit pads** is on.
+- Pads show a small key badge (1–9, 0) on the headset Soundboard and on the PC
+  Soundboard and quick pads. The Soundboard hint text names the keys.
+- The keybind logic lives in `PadKeybinds` in `VrPad.kt` with a new JVM test.
+- **Not tested on real headset hardware:** sending key events from a physical
+  keyboard to the Android app on a Quest was not run here. The PC page key
+  shortcut was checked in headless Edge.
 
 ## What changed in 1.2.1
 
@@ -249,7 +274,7 @@ Protocol details: **[docs/PROTOCOL.md](docs/PROTOCOL.md)**.
 
 Use a release APK from the GitHub **Releases** page, or the debug APK built
 from source. Releases are produced by the `Android APK` workflow when a tag such
-as `v1.2.1` is pushed. The release APK is **debug-signed**, which is fine for
+as `v1.2.2` is pushed. The release APK is **debug-signed**, which is fine for
 sideloading but is not a Meta Horizon Store submission.
 
 **SideQuest is not required.**
@@ -272,7 +297,7 @@ Option 2 — with ADB (no SideQuest):
 2. Install Android platform-tools and run:
    ```bash
    adb devices
-   adb install -r VRMicPlayer-v1.2.1.apk
+   adb install -r VRMicPlayer-v1.2.2.apk
    ```
 3. Open **VR Mic Player** from the App Library.
 
@@ -338,7 +363,8 @@ the **Dashboard**, and the headset shows the connected controller.
 
 - **Dashboard:** now-playing and transport controls, volume, mute, recent
   sounds, quick pads, and the headset link card.
-- **Soundboard:** tap a pad to play it on the headset and monitor. **Edit pads**
+- **Soundboard:** tap a pad, or press keys **1–9** and **0** to play the first
+  ten pads. **Edit pads**
   opens the pad editor for label, optional icon, 8 colors, and assigned sound.
   Changes sync to the headset immediately.
 - **Music Library:** drop or choose audio files. Files stay in that browser on
@@ -359,8 +385,9 @@ the **Dashboard**, and the headset shows the connected controller.
 
 ### 5. Headset screens
 
-- **Soundboard:** pads come from the connected controller. Tap to play,
-  long-press to favorite, use search and categories, or press **Stop all**.
+- **Soundboard:** pads come from the connected controller. Tap to play, or use
+  a connected physical keyboard: keys **1–9** and **0** play the first ten pads.
+  Long-press to favorite, use search and categories, or press **Stop all**.
   Editing names, colors, icons, and sounds happens on the controller.
 - **Music:** play/pause, stop, previous, next, loop, and progress. These send
   commands to the controller; the audio still comes back through the stream.
@@ -403,7 +430,7 @@ For the PCVR microphone path, see
 
 ## Verification status
 
-Tested in this workspace on 17 December 2026. Nothing here was tested on a
+Tested in this workspace on 18 December 2026. Nothing here was tested on a
 physical Meta Quest, on a real LAN, or in a real multiplayer game.
 
 | Check | Result | What was actually verified |
@@ -411,14 +438,16 @@ physical Meta Quest, on a real LAN, or in a real multiplayer game.
 | Node tests (`npm test`) | **PASS — 13/13** | 4 protocol tests, 6 relay tests, 3 discovery tests |
 | Browser end-to-end (`npm run test:e2e`) | **PASS — 67 checks** | Main controller flow in headless Microsoft Edge on Windows with real generated media |
 | PC → headset browser test (`tests/e2e-remote.test.js`) | **PASS — 24 checks** | PC page served by one relay connects to a separate headset relay, streams audio, receives headset commands, disconnects and reconnects |
-| Android unit tests (`./gradlew testDebugUnitTest`) | **PASS — 17/17** | 3 pairing/PCM tests + 4 pad/discovery protocol tests + 6 connection state/URL tests + 4 embedded server tests |
-| Kotlin server browser check | **PASS (desktop JVM + Edge)** | The real PC page loaded from the new Kotlin server, rejected a wrong code, connected with the right code, and showed the dashboard |
-| Android debug APK (`./gradlew assembleDebug`) | **PASS — BUILD SUCCESSFUL** | 13,654,879-byte APK; debug-signed; `com.vrmicplayer.app` 1.2.1 (versionCode 4); compileSdk 35, targetSdk 34, minSdk 29; web assets and 8 WAV pads packaged |
-| Android lint (`./gradlew lintDebug`) | **PASS — 0 errors** | 143 non-blocking warnings (hardcoded layout text, unused old resources, dependency updates, style hints) |
+| Android unit tests (`./gradlew testDebugUnitTest`) | **PASS — 18/18** | 3 pairing/PCM tests + 5 pad/keybind/discovery tests + 6 connection state/URL tests + 4 embedded server tests |
+| Kotlin server browser check | **PASS (desktop JVM + Edge)** | The real PC page loaded from the new Kotlin server, rejected a wrong code, connected with the right code, and showed the dashboard (ran in 1.2.1; server code unchanged in 1.2.2) |
+| PC pad keybind check | **PASS (headless Edge)** | Quick pads showed key badges 1–8; pressing **1** produced real PCM audio (peak 10866/32767); pressing **2** inside a text input did not play a pad; no page errors |
+| Android debug APK (`./gradlew assembleDebug`) | **PASS — BUILD SUCCESSFUL** | 13,648,564-byte APK; debug-signed; `com.vrmicplayer.app` 1.2.2 (versionCode 5); compileSdk 35, targetSdk 34, minSdk 29; web assets and 8 WAV pads packaged |
+| Android lint (`./gradlew lintDebug`) | **PASS — 0 errors** | Non-blocking warnings only (hardcoded layout text, unused old resources, dependency updates, style hints) |
 | Virtual headset in browser | **PASS (simulated)** | Relay sink received valid PCM and status; same protocol as the Kotlin server |
 | Web UI visual check | **VIEWED (headless)** | Desktop Dashboard, Connection Settings, Soundboard, and 390 × 844 mobile Dashboard screenshots were reviewed for the 1.2.0 theme; the 1.2.1 change only edits the version label |
-| Launch of 1.2.1 APK on a real Quest | **NOT TESTED HERE** | No headset or Android emulator here; compiled, signed, packaged, and badging/asset checks passed only |
-| 1.2.1 VR screens on a real headset | **NOT TESTED HERE** | Android layouts compiled and all labels are single-line by design; not viewed on a headset |
+| Launch of 1.2.2 APK on a real Quest | **NOT TESTED HERE** | No headset or Android emulator here; compiled, signed, packaged, and badging/asset checks passed only |
+| 1.2.2 VR screens on a real headset | **NOT TESTED HERE** | Android layouts compiled; the new key badge and hint were not viewed on a headset |
+| Headset keybinds with a real keyboard | **NOT TESTED HERE** | `PadKeybinds` mapping passed a JVM test; `dispatchKeyEvent` on a Quest with a physical or Bluetooth keyboard was not run here |
 | Real server auto-start and Wi-Fi recovery on Quest | **NOT TESTED HERE** | The socket server passed JVM tests and a desktop browser test; the real Android service, `ServerSocket`, and `ConnectivityManager` on Horizon OS did not run here |
 | Real headset audio / LAN delay | **NOT TESTED HERE** | No headset on this workspace; no latency number is claimed |
 | PCVR virtual-cable microphone in a game | **NOT TESTED HERE** | Output selector worked in headless Edge; no cable or game used |
@@ -429,13 +458,17 @@ Full evidence and a manual test plan for a real headset:
 
 ### What the Android JVM tests checked
 
-`PairingTest` (3), `VrPadTest` (4), `StreamHubTest` (6), and `RelayServerTest`
+`PairingTest` (3), `VrPadTest` (5), `StreamHubTest` (6), and `RelayServerTest`
 (4):
 
 - pairing code alphabet, normalization, constant-time match
 - PCM packet sizes and big-endian sequence number
 - discovery request/reply parsing, malformed reply rejection, pad sanitizing
   and encode/decode round trip
+- pad keybinds: top-row digits 1–9 and 0, numeric keypad 0–9, and rejection of
+  other keys (letters, space)
+- pad keybinds: top-row digits 1–9 and 0, numeric keypad 0–9, and rejection of
+  other keys (letters, space)
 - **connection state machine:** all six phases and their labels; real URL only
   while Waiting or Connected; no fake address while Initializing, Starting,
   Failed, or without Wi-Fi; Failed always clears the starting flag and has an
@@ -508,12 +541,11 @@ Checks on the APK itself:
 - `apksigner verify` passed with APK Signature Scheme v2 and the
   `CN=Android Debug` certificate.
 - `aapt2 dump badging` reports package `com.vrmicplayer.app`, versionName
-  `1.2.1`, versionCode `4`, compileSdk 35, targetSdk 34, minSdk 29, label
+  `1.2.2`, versionCode `5`, compileSdk 35, targetSdk 34, minSdk 29, label
   `VR Mic Player`. Permissions: internet, network/Wi-Fi state, change Wi-Fi
   multicast state (for discovery), foreground service, notifications.
 - The APK contains `assets/index.html`, `styles.css`, all five JavaScript
-  modules, and all eight `sounds/*.wav` pads. The APK is 13,654,879 bytes
-  (about 6 MB smaller than 1.2.0 because Ktor and SLF4J were removed).
+  modules, and all eight `sounds/*.wav` pads. The APK is 13,648,564 bytes.
 - The server now binds a standard `ServerSocket` on a worker thread and starts
   accepting connections at once. There is no Ktor engine and no desktop-only
   Java API (`java.lang.management`) in the APK. A 12 second state watchdog still
@@ -522,13 +554,14 @@ Checks on the APK itself:
   thread, not the Android main thread.
 - Lint result: 0 errors, 143 non-blocking warnings. See
   [docs/TESTING.md](docs/TESTING.md#lint-result).
-- A local copy is at `dist/VRMicPlayer-1.2.1-debug.apk` for sideloading.
+- A local copy is at `dist/VRMicPlayer-1.2.2-debug.apk` for sideloading.
   `dist/` is ignored by git; use GitHub Releases to distribute it.
 
-**The 1.2.1 APK was not launched on a Quest in this workspace.** It compiled
-and packaged, and the socket server passed JVM tests plus a headless Edge
-connection test on the desktop JVM. The real Android server, discovery
-responder, background service, and screens did not run on Android here.
+**The 1.2.2 APK was not launched on a Quest in this workspace.** It compiled
+and packaged. The socket server passed JVM tests plus a headless Edge
+connection test on the desktop JVM in 1.2.1. The real Android server, discovery
+responder, background service, key events, and screens did not run on Android
+here.
 
 APK output:
 
@@ -584,8 +617,8 @@ dispatches, and tags `v*`:
 To publish this release after pushing:
 
 ```bash
-git tag v1.2.1
-git push origin v1.2.1
+git tag v1.2.2
+git push origin v1.2.2
 ```
 
 The workflow needs `contents: write` permission, which is set in the file.
@@ -599,7 +632,7 @@ PC-to-headset) in Chromium on pushes and pull requests.
 .
 ├─ android/                         Android app (Kotlin)
 │  ├─ app/src/main/java/com/vrmicplayer/app/
-│  │  ├─ MainActivity.kt            Five-screen VR panel, soundboard, music, QR, settings
+│  │  ├─ MainActivity.kt            Five-screen VR panel, soundboard, music, keyboard shortcuts, QR, settings
 │  │  ├─ StreamService.kt           Foreground service, Wi-Fi address refresh, notifications
 │  │  ├─ RelayServer.kt             Built-in HTTP + WebSocket server on standard sockets, headset commands
 │  │  ├─ DiscoveryResponder.kt      UDP responder for PC controller discovery
@@ -630,7 +663,7 @@ PC-to-headset) in Chromium on pushes and pull requests.
 
 - **Standalone microphone injection is not possible in a normal Quest APK.**
   This is a platform restriction, not a bug that more code can fix.
-- The 1.2.1 APK is debug-signed. A Play/Horizon Store release would need your
+- The 1.2.2 APK is debug-signed. A Play/Horizon Store release would need your
   own release keystore and store review.
 - The PC and headset must be on the same reachable local network for direct
   control. If they are on different Wi-Fi networks, subnets, or a VPN, use the

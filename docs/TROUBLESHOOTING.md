@@ -239,6 +239,19 @@ This is expected. See [MICROPHONE_ROUTING.md](MICROPHONE_ROUTING.md). A normal
 Android app on Horizon OS cannot inject audio into another app's microphone.
 Playing sound through the Quest speakers does not count as microphone routing.
 
+### Number keys do not play a pad
+
+- **On the PC page:** number keys 1–9 and 0 play the first ten pads. They do
+  not play while you type in a field, while the routing guide or pad editor is
+  open, or while **Edit pads** is on. Finish typing or close the dialog and try
+  again. The browser window must also be the active window.
+- **On the headset:** keys 1–9 and 0 need a physical or Bluetooth keyboard
+  connected to the Quest. VR Mic Player must be the active window; keys do not
+  reach it while another app or game is in front. If a text field (search or
+  port) has focus, the key is typed instead. Press Back to leave the field.
+- Keys only play pads that already exist on the connected controller. Pad 10 is
+  key **0**. Pads after the tenth have no keybind.
+
 ### PCVR: the game does not hear the virtual cable
 
 - Use Chrome or Edge on `http://localhost:8765/`. On a LAN IP or plain non-HTTPS

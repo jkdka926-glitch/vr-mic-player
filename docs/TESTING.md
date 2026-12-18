@@ -1,6 +1,6 @@
 # Testing
 
-Results from this workspace on 17 December 2026, for version 1.2.1. Checks that
+Results from this workspace on 18 December 2026, for version 1.2.2. Checks that
 could not run on real hardware are marked **NOT RUN**. They are not counted as
 passes.
 
@@ -9,13 +9,14 @@ passes.
 | Command | Result | Evidence |
 | --- | --- | --- |
 | `npm test` | **PASS — 13 tests, 0 failures** | Node test runner: 4 protocol, 6 relay, 3 discovery tests |
-| `node tests/e2e.test.js` | **PASS — 67 checks** | Headless Microsoft Edge on Windows, generated media, relay as virtual headset sink |
-| `node tests/e2e-remote.test.js` | **PASS — 24 checks** | PC page from one relay connects to a separate headset relay, streams PCM, receives headset commands |
-| `./gradlew testDebugUnitTest` | **PASS — 17 tests, 0 failures** | JUnit XML: PairingTest 3, VrPadTest 4, StreamHubTest 6, RelayServerTest 4 |
-| Kotlin server browser check | **PASS** | Headless Edge loaded the real PC page from the new Kotlin server (desktop JVM), wrong code rejected, correct code connected and showed the dashboard |
-| `./gradlew assembleDebug` | **PASS — BUILD SUCCESSFUL** | APK 13,654,879 bytes; package `com.vrmicplayer.app` 1.2.1 (versionCode 4); compileSdk 35, targetSdk 34, minSdk 29 |
-| APK content check | **PASS** | No `io.ktor` or `java.lang.management` classes in dex; `assets/index.html` shows Version 1.2.1 |
-| `aapt2 dump badging` | **PASS** | Label `VR Mic Player`; versionName 1.2.1; versionCode 4; expected permissions |
+| `node tests/e2e.test.js` | **PASS — 67 checks** | Headless Microsoft Edge on Windows, generated media, relay as virtual headset sink (re-run for 1.2.2) |
+| `node tests/e2e-remote.test.js` | **PASS — 24 checks** | PC page from one relay connects to a separate headset relay, streams PCM, receives headset commands (re-run for 1.2.2) |
+| PC keybind browser check | **PASS** | Headless Edge against the Node relay: quick pads showed key badges 1–8; pressing **1** produced real PCM (peak 10866/32767); pressing **2** inside a text input did not play a pad; 0 page errors |
+| `./gradlew testDebugUnitTest` | **PASS — 18 tests, 0 failures** | JUnit XML: PairingTest 3, VrPadTest 5, StreamHubTest 6, RelayServerTest 4 |
+| Kotlin server browser check | **PASS (ran in 1.2.1)** | Headless Edge loaded the real PC page from the new Kotlin server (desktop JVM), wrong code rejected, correct code connected and showed the dashboard; server code unchanged in 1.2.2 |
+| `./gradlew assembleDebug` | **PASS — BUILD SUCCESSFUL** | APK 13,648,564 bytes; package `com.vrmicplayer.app` 1.2.2 (versionCode 5); compileSdk 35, targetSdk 34, minSdk 29 |
+| APK content check | **PASS** | No `io.ktor` or `java.lang.management` classes in dex; `assets/index.html` shows Version 1.2.2 |
+| `aapt2 dump badging` | **PASS** | Label `VR Mic Player`; versionName 1.2.2; versionCode 5; expected permissions |
 | APK asset check | **PASS** | `assets/index.html`, `styles.css`, `js/app.js`, `js/pcm-worklet.js`, and all 8 `sounds/*.wav` are packaged |
 | `./gradlew lintDebug` | **PASS — 0 errors** | 143 non-blocking warnings; see [lint result](#lint-result) |
 | Web UI visual check | **VIEWED (headless)** | Screenshots of Dashboard, Connection Settings, and Soundboard at 1440 px, plus the 390 × 844 mobile Dashboard, were reviewed after the 1.2.0 theme change |
@@ -155,7 +156,8 @@ multiplayer game in this workspace. These checks are **NOT RUN**:
 
 | Requirement | Status | Why / what was checked instead |
 | --- | --- | --- |
-| VR application launches (1.2.1) | **NOT RUN** | No headset or emulator. Compile, resources, manifest, and APK packaging passed. |
+| VR application launches (1.2.2) | **NOT RUN** | No headset or emulator. Compile, resources, manifest, and APK packaging passed. |
+| Headset keybinds with a physical or Bluetooth keyboard | **NOT RUN** | `PadKeybinds` mapping passed a JVM test; key event delivery and `dispatchKeyEvent` on a Quest were not run here. |
 | Service auto-starts the server on app open | **NOT RUN** | Kotlin compiled; socket server and state machine tested on JVM. Service, Android `ServerSocket`, and permissions did not run on a device. |
 | Server start timeout/health check on Horizon OS | **NOT RUN** | Logic compiled; not exercised on Android. |
 | Real IP appears on Home | **NOT RUN** | IP detection compiled; real Wi-Fi interfaces / ConnectivityManager not executed here. |
@@ -168,19 +170,19 @@ multiplayer game in this workspace. These checks are **NOT RUN**:
 | PC page connects to the VR APK | **NOT RUN** | The exact page → separate WebSocket target flow passed with two Node relays. The Android server did not run here. |
 | Audio streams with low delay on a LAN | **NOT RUN** | No headset and no LAN path measured. No latency number is claimed. |
 | Volume, mute, disconnect, reconnect on real devices | **NOT RUN** | Protocol behavior passed with relays; real Wi-Fi loss and Android UI clicks were not tested. |
-| 1.2.1 APK on a Quest | **NOT RUN** | A local debug copy is built at `dist/VRMicPlayer-1.2.1-debug.apk`; install and launch were not possible here. |
+| 1.2.2 APK on a Quest | **NOT RUN** | A local debug copy is built at `dist/VRMicPlayer-1.2.2-debug.apk`; install and launch were not possible here. |
 | PCVR virtual-cable microphone in a real game | **NOT RUN** | Output selector worked in headless Edge. No virtual cable or game was available. |
 | Microphone routing in a real multiplayer game (standalone) | **NOT SUPPORTED / NOT RUN** | Blocked by Horizon OS. See [MICROPHONE_ROUTING.md](MICROPHONE_ROUTING.md). |
 
 ## Manual test plan for a real Quest
 
-Use this list after installing `VRMicPlayer-v1.2.1.apk` from the release or
-`dist/VRMicPlayer-1.2.1-debug.apk`. Mark a step only after you see or hear the
+Use this list after installing `VRMicPlayer-v1.2.2.apk` from the release or
+`dist/VRMicPlayer-1.2.2-debug.apk`. Mark a step only after you see or hear the
 result.
 
 ### A. Launch, auto-start, and connection information
 
-- [ ] Install the 1.2.1 APK over the old version (see README update steps).
+- [ ] Install the 1.2.2 APK over the old version (see README update steps).
 - [ ] Open **VR Mic Player**. The new graphite UI opens on Home.
 - [ ] Watch the status: **Initializing** → **Starting server** → **Waiting for
       connection**. It must reach a final state within a few seconds. If it
@@ -198,7 +200,7 @@ result.
 - [ ] Turn off Wi-Fi on the Quest. Within a few seconds Home shows **Waiting for
       connection** with “No Wi-Fi address”; no stale URL is shown. Turn Wi-Fi
       back on and tap **Refresh info**; the real URL returns.
-- [ ] Open **Settings**, read the version (`1.2.1`), and check the port field.
+- [ ] Open **Settings**, read the version (`1.2.2`), and check the port field.
       Change the port to another value (for example 8766), tap **Apply port**;
       Home updates to the new port and the server restarts. Change it back to
       8765.
@@ -272,7 +274,20 @@ result.
 - [ ] Open a VR game while audio is streaming. Return to VR Mic Player and check
       whether the foreground service is still running. Record the result.
 
-### G. PCVR microphone and standalone mic limit
+### G. Keybinds
+
+- [ ] On the PC page Soundboard, confirm each pad shows a key badge (1–9, 0).
+      Press **1** while not typing: the first pad plays on the headset and the
+      monitor. Press **0**: the tenth pad plays. Click a text field and press a
+      number: no pad plays and the number is typed.
+- [ ] Connect a USB or Bluetooth keyboard to the Quest. Open VR Mic Player and
+      press **1** on any screen: the first pad plays. Press **0**: the tenth pad
+      plays (if the controller has ten pads). Focus the search field on
+      Soundboard and press **1**: the character is typed and no pad plays.
+- [ ] Repeat while another VR game is the active window: the pad does not play,
+      because VR Mic Player is not the active app.
+
+### H. PCVR microphone and standalone mic limit
 
 - [ ] On `http://localhost:8765/`, **Connection Settings** → **Monitor on this
       PC** → choose the virtual cable input. Play a pad and confirm the cable

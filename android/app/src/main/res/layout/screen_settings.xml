@@ -168,7 +168,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="5dp"
                 android:singleLine="true"
-                android:text="VR Mic Player 1.2.1 · MIT License"
+                android:text="VR Mic Player 1.2.2 · MIT License"
                 android:textColor="@color/text_soft"
                 android:textSize="12sp" />
 

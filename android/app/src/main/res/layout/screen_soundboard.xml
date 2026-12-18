@@ -39,7 +39,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="3dp"
-                    android:text="Tap a pad to play. Long-press a pad to add or remove a favorite." />
+                    android:text="Tap a pad to play. Long-press to favorite. Keys 1–9 and 0 play the first ten pads." />
             </LinearLayout>
 
             <com.google.android.material.button.MaterialButton

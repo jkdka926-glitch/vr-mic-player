@@ -12,6 +12,35 @@ data class VrPad(
     val kind: String,
 )
 
+/**
+ * Hardware-keyboard shortcuts for the first 10 soundboard pads on the headset.
+ * Keys 1-9 play pads 1-9 and key 0 plays pad 10.
+ */
+object PadKeybinds {
+    const val MAX_BOUND = 10
+    private val LABELS = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
+
+    // Android KeyEvent key codes for the digit row and numeric keypad.
+    private const val KEYCODE_0 = 7
+    private const val KEYCODE_1 = 8
+    private const val KEYCODE_9 = 16
+    private const val KEYCODE_NUMPAD_0 = 144
+    private const val KEYCODE_NUMPAD_1 = 145
+    private const val KEYCODE_NUMPAD_9 = 153
+
+    /** Zero-based pad slot for a key code, or null when the key is not a bind. */
+    fun slotForKey(keyCode: Int): Int? = when {
+        keyCode in KEYCODE_1..KEYCODE_9 -> keyCode - KEYCODE_1
+        keyCode == KEYCODE_0 -> LABELS.lastIndex
+        keyCode in KEYCODE_NUMPAD_1..KEYCODE_NUMPAD_9 -> keyCode - KEYCODE_NUMPAD_1
+        keyCode == KEYCODE_NUMPAD_0 -> LABELS.lastIndex
+        else -> null
+    }
+
+    /** Label shown on a pad for its slot, for example "1". Null when the slot has no key. */
+    fun labelForSlot(slot: Int): String? = LABELS.getOrNull(slot)
+}
+
 object PadCodec {
     const val MAX_PADS = 64
 
